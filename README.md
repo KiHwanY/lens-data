@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | 0 | 기반 | 완료 | [stage-0](docs/stages/stage-0.md) | [보고서](docs/qa/stage-0-report.md) |
 | 1 | 첫 파이프라인(지출) | 완료 | [stage-1](docs/stages/stage-1.md) | [보고서](docs/qa/stage-1-report.md) |
-| 2 | dbt 본격화 | 예정 | - | - |
+| 2 | dbt 본격화(카테고리) | 승인 대기 | [stage-2](docs/stages/stage-2.md) | - |
 | 3 | 오케스트레이션 | 예정 | - | - |
 | 4 | 소스 확장 | 예정 | - | - |
 | 5 | 리포트 | 예정 | - | - |
@@ -65,6 +65,7 @@ uv run pytest
 | [docs/decisions/001-tooling.md](docs/decisions/001-tooling.md) | 도구 버전, 호환성, 선택 근거 |
 | [docs/stages/stage-0.md](docs/stages/stage-0.md) | 0단계 설계: 프로젝트 기반 |
 | [docs/stages/stage-1.md](docs/stages/stage-1.md) | 1단계 설계: 카드 CSV에서 월별 지출까지 |
+| [docs/stages/stage-2.md](docs/stages/stage-2.md) | 2단계 설계: 카테고리 분류와 월별 집계 |
 | [docs/qa/stage-0-report.md](docs/qa/stage-0-report.md) | 0단계 완료 기준 검증 결과 |
 | [docs/qa/stage-1-report.md](docs/qa/stage-1-report.md) | 1단계 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
