@@ -1,0 +1,24 @@
+# Dagster 인스턴스 설정. data/dagster/dagster.yaml 에서 이 파일을 링크한다.
+# DAGSTER_HOME 없이 dagster dev 를 켜도 이 파일을 읽는다.
+
+# DuckDB 파일은 한 프로세스만 쓸 수 있다.
+concurrency:
+  runs:
+    max_concurrent_runs: 1
+
+# 실행 중에 Mac이 꺼지면 "진행 중"으로 남아 하나뿐인 자리를 막는다. 30분이 지나면 푼다.
+run_monitoring:
+  enabled: true
+  max_runtime_seconds: 1800
+
+# 실행 출력에는 파일 이름이나 값이 섞일 수 있어 저장하지 않는다.
+compute_logs:
+  module: dagster.core.storage.noop_compute_log_manager
+  class: NoOpComputeLogManager
+
+# 사용 통계를 외부로 보내지 않는다.
+telemetry:
+  enabled: false
+
+nux:
+  enabled: false

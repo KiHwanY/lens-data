@@ -1,0 +1,570 @@
+"""Dagster 잡, 센서, 스케줄, 알림. daemon과 실제 알림 없이 가짜 데이터로만 확인한다."""
+
+import importlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+from dagster import (
+    AssetCheckSeverity,
+    AssetKey,
+    DagsterEventType,
+    DagsterInstance,
+    DefaultScheduleStatus,
+    DefaultSensorStatus,
+    Failure,
+    RetryPolicy,
+    RunRequest,
+    SkipReason,
+    build_run_status_sensor_context,
+    build_schedule_context,
+    build_sensor_context,
+    in_process_executor,
+)
+from dagster._serdes import serialize_value
+from dagster_dbt import DbtCliResource
+
+from ingestion import card, warehouse
+from ingestion.errors import DatabaseBusyError, IngestError, PartialIngestError
+
+FIXTURES = warehouse.REPO_ROOT / "tests" / "fixtures"
+SECRETS = ("비밀가게", "7777777")
+
+
+@pytest.fixture(scope="module")
+def lens(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """정의를 읽는다. 읽을 때 만드는 manifest가 사용자의 transform/target에 가지 않게 한다."""
+    work = tmp_path_factory.mktemp("definitions")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DBT_TARGET_PATH", str(work / "target"))
+        patch.setenv(warehouse.DUCKDB_PATH_ENV, str(work / "lens.duckdb"))
+        patch.delenv("DAGSTER_IS_DEV_CLI", raising=False)
+        modules = {
+            name: importlib.import_module(f"orchestration.{name}")
+            for name in ("assets", "automation", "alerts", "definitions")
+        }
+        assert (work / "target" / "manifest.json").is_file()
+    yield SimpleNamespace(**modules)
+
+
+@pytest.fixture
+def raw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """모든 경로를 임시 폴더로 돌린다. 원본 폴더에는 전체 픽스처가 있다."""
+    folder = tmp_path / "raw"
+    shutil.copytree(FIXTURES / "raw", folder)
+    monkeypatch.setattr(card, "DEFAULT_RAW_DIR", folder)
+    monkeypatch.setattr(card, "DEFAULT_MAPPING_DIR", FIXTURES / "card_mappings")
+    monkeypatch.setenv(warehouse.DUCKDB_PATH_ENV, str(tmp_path / "db" / "lens.duckdb"))
+    monkeypatch.setenv("DBT_TARGET_PATH", str(tmp_path / "target"))
+    return folder
+
+
+@pytest.fixture
+def instance() -> Iterator[DagsterInstance]:
+    with DagsterInstance.ephemeral() as ephemeral:
+        yield ephemeral
+
+
+def refresh(lens: Any, instance: DagsterInstance) -> Any:
+    job = lens.definitions.defs.resolve_job_def("card_refresh")
+    return job.execute_in_process(instance=instance, raise_on_error=False)
+
+
+def stored(instance: DagsterInstance, run_id: str) -> str:
+    """저장된 이벤트 전체. 이스케이프된 한글을 원래 글자로 바꾼다."""
+    events = [json.loads(serialize_value(entry)) for entry in instance.all_logs(run_id)]
+    return json.dumps(events, ensure_ascii=False)
+
+
+def count(instance: DagsterInstance, run_id: str, kind: DagsterEventType) -> int:
+    return len(instance.all_logs(run_id, of_type=kind))
+
+
+def query(sql: str) -> list[tuple[object, ...]]:
+    con = warehouse.connect(read_only=True)
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+TOTALS = (
+    "SELECT (SELECT count(*) FROM raw.card_transactions), count(*), sum(spend_krw) "
+    "FROM marts.fct_card_spending_by_category_monthly"
+)
+
+
+def test_job_builds_everything_and_is_idempotent(
+    lens: Any, raw: Path, instance: DagsterInstance
+) -> None:
+    first = refresh(lens, instance)
+    assert first.success
+    assert len(first.get_asset_materialization_events()) == 9
+    checks = first.get_asset_check_evaluations()
+    assert len(checks) == 56
+    assert all(check.passed for check in checks)
+    assert query(TOTALS) == [(32, 17, 550_900)]
+    text = stored(instance, first.run_id)
+    # 저장된 글을 실제로 찾을 수 있는지 먼저 확인한다.
+    assert "카드사 공통" in text or "fct_card_spending_monthly" in text
+    assert not [value for value in ("가짜커피", "김가짜", "00000007", "550900") if value in text]
+
+    loaded_at = "SELECT DISTINCT _loaded_at::VARCHAR FROM raw.card_transactions"
+    before = query(loaded_at)
+    second = refresh(lens, instance)
+    assert second.success
+    [transactions] = second.asset_materializations_for_node("ingest_card")[:1]
+    assert transactions.asset_key == AssetKey(["raw", "card_transactions"])
+    assert {name: item.value for name, item in transactions.metadata.items()} == {
+        "files": 6,
+        "inserted_rows": 0,
+        "unconverted": 1,
+        "missing_files": 0,
+        "unknown_folders": 0,
+        "suspicious_lines": 0,
+    }
+    assert query(TOTALS) == [(32, 17, 550_900)]
+    assert query(loaded_at) == before
+
+
+def test_unclassified_warning_does_not_fail_the_job(
+    lens: Any, raw: Path, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(card, "DEFAULT_RAW_DIR", FIXTURES / "sample")
+    monkeypatch.setattr(card, "DEFAULT_MAPPING_DIR", warehouse.REPO_ROOT / "ingestion" / "cards")
+    result = refresh(lens, instance)
+    assert result.success
+    [warning] = [check for check in result.get_asset_check_evaluations() if not check.passed]
+    assert warning.check_name == "warn_unclassified_transactions"
+    assert warning.severity == AssetCheckSeverity.WARN
+    assert query(TOTALS) == [(85, 23, 3_239_400)]
+    assert "FAKE BOOKS" not in stored(instance, result.run_id)
+
+
+def test_failed_dbt_test_fails_the_job_without_values(
+    lens: Any, raw: Path, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = card.ingest_cards
+
+    def ingest_then_break(raw_dir: Path, mapping_dir: Path) -> card.IngestResult:
+        result = original(raw_dir, mapping_dir)
+        con = warehouse.connect()
+        con.execute("UPDATE raw.card_category_rules SET category = '비밀가게'")
+        con.close()
+        return result
+
+    monkeypatch.setattr(card, "ingest_cards", ingest_then_break)
+    result = refresh(lens, instance)
+    assert not result.success
+    failed = [check for check in result.get_asset_check_evaluations() if not check.passed]
+    assert {check.severity for check in failed} == {AssetCheckSeverity.ERROR}
+    text = stored(instance, result.run_id)
+    assert "dbt build 실패" in text
+    assert not [secret for secret in SECRETS if secret in text]
+
+
+def test_dbt_runtime_error_is_not_stored(
+    lens: Any,
+    raw: Path,
+    tmp_path: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """변환 오류의 DuckDB 메시지에는 값이 그대로 들어 있다."""
+    original = card.ingest_cards
+
+    def ingest_then_break(raw_dir: Path, mapping_dir: Path) -> card.IngestResult:
+        result = original(raw_dir, mapping_dir)
+        con = warehouse.connect()
+        con.execute("CREATE TABLE raw.kept AS SELECT * FROM raw.card_category_rules")
+        con.execute("DROP TABLE raw.card_category_rules")
+        con.execute(
+            "CREATE VIEW raw.card_category_rules AS SELECT * REPLACE "
+            "(CAST(CAST(category || '비밀가게 7777777' AS INTEGER) AS VARCHAR) AS category) "
+            "FROM raw.kept"
+        )
+        con.close()
+        return result
+
+    monkeypatch.setattr(card, "ingest_cards", ingest_then_break)
+    result = refresh(lens, instance)
+    assert not result.success
+    # 값이 든 오류가 실제로 났는지 dbt 로그로 먼저 확인한다. 한글은 이스케이프되어 있다.
+    logs = [path.read_text(encoding="utf-8") for path in tmp_path.rglob("dbt.log")]
+    assert any("Conversion Error" in log and "7777777" in log for log in logs)
+    text = stored(instance, result.run_id)
+    assert "dbt build 실패" in text
+    assert not [secret for secret in SECRETS if secret in text]
+
+
+def test_job_works_after_a_manual_dbt_command(
+    lens: Any, raw: Path, tmp_path: Path, instance: DagsterInstance
+) -> None:
+    """저장소 루트에서 실행한 dbt가 남긴 캐시의 시드 경로는 transform/ 에서 맞지 않는다."""
+    subprocess.run(
+        [
+            str(Path(sys.executable).parent / "dbt"),
+            "parse",
+            *("--project-dir", "transform", "--profiles-dir", "transform"),
+            *("--log-path", str(tmp_path / "manual")),
+        ],
+        cwd=warehouse.REPO_ROOT,
+        env=dict(os.environ),
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert (tmp_path / "target" / "partial_parse.msgpack").is_file()
+    assert refresh(lens, instance).success
+
+
+def test_dbt_gets_the_default_database_path(
+    lens: Any,
+    raw: Path,
+    tmp_path: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default = tmp_path / "default" / "lens.duckdb"
+    monkeypatch.setattr(warehouse, "_DEFAULT_PATH", default)
+    monkeypatch.delenv(warehouse.DUCKDB_PATH_ENV)
+    seen: list[str | None] = []
+
+    def stop(*_: object, **__: object) -> None:
+        seen.append(os.environ.get(warehouse.DUCKDB_PATH_ENV))
+        raise Failure("여기까지")
+
+    monkeypatch.setattr(DbtCliResource, "cli", stop)
+    assert not refresh(lens, instance).success
+    assert seen == [str(default)]
+    assert warehouse.DUCKDB_PATH_ENV not in os.environ
+
+
+def test_bad_file_fails_once_and_skips_dbt(lens: Any, raw: Path, instance: DagsterInstance) -> None:
+    (raw / "card/fake_a/2026-03.csv").write_text("비밀가게,7777777\n", encoding="utf-8")
+    result = refresh(lens, instance)
+    assert not result.success
+    assert count(instance, result.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 0
+    assert count(instance, result.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == 0
+    text = stored(instance, result.run_id)
+    assert "fake_a/2026-03.csv: 필요한 컬럼을 찾지 못함" in text
+    assert not [secret for secret in SECRETS if secret in text]
+
+
+@pytest.mark.parametrize(
+    ("error", "retries", "expected"),
+    [
+        (DatabaseBusyError("DB를 열 수 없음"), 3, "DB를 열 수 없음"),
+        (PartialIngestError("규칙은 반영하지 못함"), 3, "규칙은 반영하지 못함"),
+        (IngestError(["첫째 오류", "둘째 오류"]), 0, "둘째 오류"),
+        (RuntimeError("비밀가게 7777777"), 0, "예상하지 못한 오류: RuntimeError"),
+    ],
+)
+def test_only_recoverable_failures_are_retried(
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    retries: int,
+    expected: str,
+) -> None:
+    def fail(*_: object) -> None:
+        try:
+            raise ValueError("비밀가게 7777777")
+        except ValueError:
+            raise error  # noqa: B904  원인 예외가 저장되지 않는지 확인한다
+
+    assert lens.assets.ingest_card.op.retry_policy == RetryPolicy(max_retries=3, delay=60)
+    monkeypatch.setattr(RetryPolicy, "calculate_delay", lambda *_: 0)
+    monkeypatch.setattr(card, "ingest_cards", fail)
+    result = refresh(lens, instance)
+    assert not result.success
+    assert count(instance, result.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == retries
+    assert count(instance, result.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 0
+    text = stored(instance, result.run_id)
+    assert expected in text
+    assert not [secret for secret in SECRETS if secret in text]
+
+
+def test_locked_database_is_recoverable(
+    lens: Any, raw: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse() -> None:
+        raise OSError("lock")
+
+    monkeypatch.setattr(warehouse, "connect", refuse)
+    with pytest.raises(Failure) as caught:
+        lens.assets._ingest()
+    assert caught.value.allow_retries is not False
+
+
+def evaluate(lens: Any, cursor: str | None) -> tuple[object, str | None]:
+    context = build_sensor_context(cursor=cursor)
+    result = lens.automation.card_files_changed(context)
+    return result, context.cursor
+
+
+def test_sensor_runs_once_after_files_settle(lens: Any, raw: Path) -> None:
+    result, cursor = evaluate(lens, None)
+    assert isinstance(result, SkipReason)
+    assert "복사가 끝나기를" in str(result.skip_message)
+    result, cursor = evaluate(lens, cursor)
+    assert isinstance(result, RunRequest)
+    assert result.run_key is None
+    for _ in range(3):
+        result, cursor = evaluate(lens, cursor)
+        assert isinstance(result, SkipReason)
+        assert result.skip_message == "변경 없음"
+    assert cursor is not None
+    assert "fake_a" not in cursor
+
+    # 복사 중이라 볼 때마다 크기가 다르면 실행하지 않는다.
+    growing = raw / "card/fake_a/2026-04.csv"
+    for size in (1, 2, 3):
+        growing.write_text("x" * size, encoding="utf-8")
+        result, cursor = evaluate(lens, cursor)
+        assert isinstance(result, SkipReason)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+@pytest.mark.parametrize("change", ["edit", "delete", "rename", "add_rule_back"])
+def test_sensor_notices_every_kind_of_change(lens: Any, raw: Path, change: str) -> None:
+    rules = raw / "category_rules/card.csv"
+    original = rules.read_bytes()
+    if change == "add_rule_back":
+        rules.unlink()
+    _, cursor = evaluate(lens, None)
+    _, cursor = evaluate(lens, cursor)
+    target = raw / "card/fake_a/2026-01.csv"
+    if change == "edit":
+        rules.write_bytes(original + b"\n")
+    elif change == "delete":
+        target.unlink()
+    elif change == "rename":
+        target.rename(target.with_name("2026-01_2.csv"))
+    else:
+        rules.write_bytes(original)
+    result, cursor = evaluate(lens, cursor)
+    assert isinstance(result, SkipReason)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+@pytest.mark.parametrize("change", ["same_size", "same_mtime"])
+def test_sensor_looks_at_both_size_and_time(lens: Any, raw: Path, change: str) -> None:
+    target = raw / "card/fake_a/2026-01.csv"
+    before = target.stat()
+    _, cursor = evaluate(lens, None)
+    _, cursor = evaluate(lens, cursor)
+    if change == "same_size":
+        os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns + 1))
+    else:
+        target.write_bytes(target.read_bytes() + b"\n")
+        os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+    _, cursor = evaluate(lens, cursor)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+@pytest.mark.parametrize("problem", ["stray_file", "empty_folder", "missing_mapping"])
+def test_fixing_what_ingestion_rejects_runs_again(
+    lens: Any, raw: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    mappings = tmp_path / "mappings"
+    shutil.copytree(FIXTURES / "card_mappings", mappings)
+    monkeypatch.setattr(card, "DEFAULT_MAPPING_DIR", mappings)
+    mapping = mappings / "fake_a.toml"
+    content = mapping.read_bytes()
+    if problem == "stray_file":
+        (raw / "stray.csv").touch()
+    elif problem == "empty_folder":
+        (raw / "card/unknown").mkdir()
+    else:
+        mapping.unlink()
+    with pytest.raises(IngestError):
+        card.ingest_cards(raw, mappings)
+    _, cursor = evaluate(lens, None)
+    result, cursor = evaluate(lens, cursor)
+    assert isinstance(result, RunRequest)
+
+    if problem == "stray_file":
+        (raw / "stray.csv").unlink()
+    elif problem == "empty_folder":
+        (raw / "card/unknown").rmdir()
+    else:
+        mapping.write_bytes(content)
+    card.ingest_cards(raw, mappings)
+    _, cursor = evaluate(lens, cursor)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+def test_sensor_follows_links_like_ingestion(lens: Any, raw: Path, tmp_path: Path) -> None:
+    folder = raw / "card/fake_a"
+    folder.rename(tmp_path / "elsewhere")
+    for other in (raw / "card").iterdir():
+        shutil.rmtree(other)
+    folder.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    _, cursor = evaluate(lens, None)
+    result, cursor = evaluate(lens, cursor)
+    assert isinstance(result, RunRequest)
+    (tmp_path / "elsewhere" / "2026-01.csv").write_text("고침", encoding="utf-8")
+    _, cursor = evaluate(lens, cursor)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+def test_broken_link_is_reported_by_ingestion(lens: Any, raw: Path, tmp_path: Path) -> None:
+    """센서가 "다음에 다시 확인"에 머물면 아무도 알 수 없다."""
+    (raw / "card/fake_a/2026-09.csv").symlink_to(tmp_path / "gone.csv")
+    _, cursor = evaluate(lens, None)
+    assert isinstance(evaluate(lens, cursor)[0], RunRequest)
+
+
+def test_old_manifest_is_replaced(
+    lens: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = tmp_path / "target" / "manifest.json"
+    manifest.parent.mkdir()
+    manifest.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("DBT_TARGET_PATH", str(manifest.parent))
+    lens.assets._load_project()
+    assert json.loads(manifest.read_text(encoding="utf-8"))["nodes"]
+
+
+def test_unreadable_folder_is_not_ignored(lens: Any, raw: Path) -> None:
+    folder = raw / "card/fake_a"
+    folder.chmod(0)
+    try:
+        result, cursor = evaluate(lens, None)
+    finally:
+        folder.chmod(0o755)
+    assert isinstance(result, SkipReason)
+    assert result.skip_message == lens.automation.UNREADABLE
+    assert not cursor
+
+
+def test_sensor_and_schedule_wait_for_card_files(
+    lens: Any, raw: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.rmtree(raw / "card")
+    (raw / "card").mkdir()
+    (raw / "card" / ".DS_Store").touch()
+    monday = datetime(2026, 12, 28, 8, 0, tzinfo=ZoneInfo("Asia/Seoul"))
+    results = [
+        evaluate(lens, None)[0],
+        lens.automation.weekly_card_refresh(
+            build_schedule_context(scheduled_execution_time=monday)
+        ),
+    ]
+    for result in results:
+        assert isinstance(result, SkipReason)
+        assert result.skip_message == "카드 파일 없음"
+
+
+def test_vanishing_file_is_checked_again_without_its_name(
+    lens: Any, raw: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def vanish(*_: Path) -> None:
+        raise FileNotFoundError(2, "No such file", "비밀가게.csv")
+
+    monkeypatch.setattr(lens.automation, "fingerprint", vanish)
+    result, cursor = evaluate(lens, "{}")
+    assert isinstance(result, SkipReason)
+    assert "다음에 다시 확인" in str(result.skip_message)
+    assert "비밀가게" not in str(result.skip_message)
+    assert cursor == "{}"
+    # 스케줄은 실행해서 수집이 이유를 알리게 한다.
+    assert isinstance(lens.automation.weekly_card_refresh(build_schedule_context()), RunRequest)
+
+
+def test_schedule_is_monday_morning_in_korea(lens: Any, raw: Path) -> None:
+    schedule = lens.automation.weekly_card_refresh
+    assert schedule.cron_schedule == "0 8 * * 1"
+    assert schedule.execution_timezone == "Asia/Seoul"
+    assert schedule.default_status == DefaultScheduleStatus.RUNNING
+    assert isinstance(schedule(build_schedule_context()), RunRequest)
+    for sensor in (lens.automation.card_files_changed, lens.alerts.notify_on_failure):
+        assert sensor.default_status == DefaultSensorStatus.RUNNING
+    assert lens.automation.card_files_changed.minimum_interval_seconds == 60
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        None,
+        FileNotFoundError("osascript"),
+        subprocess.TimeoutExpired("osascript", 10),
+        subprocess.CalledProcessError(1, "osascript"),
+    ],
+)
+def test_notification_is_fixed_text_and_never_raises(
+    lens: Any, monkeypatch: pytest.MonkeyPatch, error: Exception | None
+) -> None:
+    calls: list[tuple[object, dict[str, object]]] = []
+
+    def run(command: object, **options: object) -> None:
+        calls.append((command, options))
+        if error:
+            raise error
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert lens.alerts.show_notification() == (type(error).__name__ if error else None)
+    [(command, options)] = calls
+    assert command == (
+        "/usr/bin/osascript",
+        "-e",
+        'display notification "카드 데이터 갱신에 실패했습니다. Dagster에서 원인을 확인하세요." '
+        'with title "Lens"',
+    )
+    assert options["timeout"] == 10
+    assert "shell" not in options
+
+
+def test_failed_run_notifies(
+    lens: Any, raw: Path, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (raw / "card/fake_a/2026-03.csv").write_text("비밀가게\n", encoding="utf-8")
+    result = refresh(lens, instance)
+    calls: list[object] = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: calls.append(command))
+    lens.alerts.notify_on_failure(
+        build_run_status_sensor_context(
+            sensor_name="notify_on_failure",
+            dagster_instance=instance,
+            dagster_run=result.dagster_run,
+            dagster_event=result.get_run_failure_event(),
+        ).for_run_failure()
+    )
+    assert calls == [lens.alerts.COMMAND]
+
+
+def test_only_this_job_is_watched_and_runs_in_one_process(lens: Any) -> None:
+    repository = lens.definitions.defs.get_repository_def()
+    # 대상 잡을 지정하지 않으면 다른 잡의 실패에도 알린다.
+    assert lens.alerts.notify_on_failure._monitored_jobs == [lens.automation.card_refresh]
+    assert repository.get_job("card_refresh").executor_def is in_process_executor
+
+
+def test_instance_settings_are_private_and_serial(tmp_path: Path) -> None:
+    shutil.copyfile(warehouse.REPO_ROOT / "dagster.yaml", tmp_path / "dagster.yaml")
+    with DagsterInstance.from_config(str(tmp_path)) as configured:
+        assert not configured.telemetry_enabled
+        assert type(configured.compute_log_manager).__name__ == "NoOpComputeLogManager"
+        assert configured.get_concurrency_config().run_queue_config is not None
+        assert configured.get_settings("concurrency") == {"runs": {"max_concurrent_runs": 1}}
+        assert configured.run_monitoring_enabled
+        assert configured.run_monitoring_max_runtime_seconds == 1800
+
+
+def test_definitions_do_not_leak_the_database_path(lens: Any) -> None:
+    before = os.environ.get(warehouse.DUCKDB_PATH_ENV)
+    with lens.assets._database_path():
+        assert Path(os.environ[warehouse.DUCKDB_PATH_ENV]).is_absolute()
+    assert os.environ.get(warehouse.DUCKDB_PATH_ENV) == before

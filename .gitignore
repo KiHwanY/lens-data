@@ -22,5 +22,8 @@ transform/dbt_packages/
 transform/.user.yml
 logs/
 
+# Dagster (DAGSTER_HOME 없이 켰을 때 생긴다)
+.tmp_dagster_home_*
+
 # Node
 node_modules/

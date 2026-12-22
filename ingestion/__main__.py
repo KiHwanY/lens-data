@@ -2,14 +2,13 @@
 
 import argparse
 import sys
-import traceback
 from collections.abc import Sequence
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
 from ingestion.card import DEFAULT_MAPPING_DIR, DEFAULT_RAW_DIR, IngestResult, ingest_cards
-from ingestion.errors import IngestError, PartialIngestError
+from ingestion.errors import IngestError, PartialIngestError, describe_unexpected
 from ingestion.unclassified import UnclassifiedMerchant, find_unclassified
 
 
@@ -38,19 +37,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("수집 실패. 아무것도 적재하지 않았습니다.", file=sys.stderr)
         return 1
     except Exception as error:
-        # 예외 메시지에는 값이 들어갈 수 있어 종류와 위치만 남긴다.
-        print(f"예상하지 못한 오류: {type(error).__name__} ({_location(error)})", file=sys.stderr)
+        print(describe_unexpected(error), file=sys.stderr)
         return 1
     return 0
-
-
-def _location(error: Exception) -> str:
-    frames = [
-        f"{frame.f_globals.get('__name__', '?')}:{line}"
-        for frame, line in traceback.walk_tb(error.__traceback__)
-    ]
-    ours = [place for place in frames if place.startswith(("ingestion.", "__main__:"))]
-    return ours[-1] if ours else "위치 모름"
 
 
 def _report(result: IngestResult) -> None:

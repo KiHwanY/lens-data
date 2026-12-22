@@ -71,6 +71,7 @@ docs/
 
 ## 데이터 엔지니어링 규칙
 
+- `dagster` 명령의 검증은 `.env` 와 `data/` 를 뺀 저장소 사본에서만 한다. 셸 환경변수보다 `.env` 가 우선하므로 환경변수만 바꾸면 실제 데이터를 건드릴 수 있다.
 - 원본(raw)은 절대 수정하지 않는다. 모든 변환은 dbt 또는 ingestion 모듈에서 재현 가능하게 한다.
 - 수집은 멱등(idempotent)이어야 한다. 같은 파일을 두 번 넣어도 중복이 생기지 않는다.
 - 모든 테이블에 소스 식별자와 수집 시각(`_loaded_at`) 컬럼을 포함한다. dbt 시드는 git으로 관리하는 설정이므로 예외다.
@@ -95,7 +96,8 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run python -m ingestion card        # 카드 CSV 수집. dbt보다 먼저 실행
-uv run dagster dev
+uv run dagster dev                     # 켜면 data/raw 를 바로 수집한다. 사용자가 직접 실행
+uv run dagster job execute -m orchestration.definitions -j card_refresh   # 수집과 dbt build를 한 번 실행
 uv run dbt build --project-dir transform --profiles-dir transform
 uv run python -m ingestion unclassified   # 미분류 가맹점 목록. 사용자가 직접 실행
 uv run dbt docs generate --project-dir transform --profiles-dir transform

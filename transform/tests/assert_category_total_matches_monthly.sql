@@ -1,4 +1,7 @@
 -- 카테고리별 지출을 더하면 월별 지출과 같아야 한다.
+-- 부모가 둘이면 Dagster가 어느 모델의 check인지 정하지 못하므로 적어 준다.
+{{ config(meta={'dagster': {'ref': {'name': 'fct_card_spending_by_category_monthly'}}}) }}
+
 with by_category as (
     select
         spend_month,

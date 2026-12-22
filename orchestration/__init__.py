@@ -1,1 +1,1 @@
-"""Dagster 정의 (3단계에서 구현)."""
+"""Dagster 정의. 진입점은 ``orchestration.definitions`` 다."""

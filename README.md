@@ -9,7 +9,7 @@
 | 0 | 기반 | 완료 | [stage-0](docs/stages/stage-0.md) | [보고서](docs/qa/stage-0-report.md) |
 | 1 | 첫 파이프라인(지출) | 완료 | [stage-1](docs/stages/stage-1.md) | [보고서](docs/qa/stage-1-report.md) |
 | 2 | dbt 본격화(카테고리) | 완료 | [stage-2](docs/stages/stage-2.md) | [보고서](docs/qa/stage-2-report.md) |
-| 3 | 오케스트레이션 | 예정 | - | - |
+| 3 | 오케스트레이션 | 완료 | [stage-3](docs/stages/stage-3.md) | [보고서](docs/qa/stage-3-report.md) |
 | 4 | 소스 확장 | 예정 | - | - |
 | 5 | 리포트 | 예정 | - | - |
 | 6 | 품질·운영 | 예정 | - | - |
@@ -64,6 +64,61 @@ industry,서점,교육
 - 규칙을 고친 뒤에는 위의 두 명령(수집, `dbt build`)을 모두 다시 실행합니다. 지난달 분류도 새 규칙으로 바뀝니다.
 - 가맹점명은 소비 습관이 드러나므로 이 파일은 git에 올라가지 않습니다. **백업은 직접 해야 합니다.**
 
+### 자동으로 실행하기
+
+Dagster를 켜 두면 카드 파일이나 분류 규칙이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 위의 두 명령과 같은 일을 합니다.
+
+처음 한 번만 설정합니다.
+
+```bash
+mkdir -p data/dagster && ln -s ../../dagster.yaml data/dagster/dagster.yaml && printf '\nDAGSTER_HOME=%s\n' "$PWD/data/dagster" >> .env
+```
+
+실패 알림을 받으려면 처음에 권한이 필요할 수 있습니다. 아래를 실행해 알림이 뜨는지 확인합니다.
+
+```bash
+/usr/bin/osascript -e 'display notification "알림 시험입니다." with title "Lens"'
+```
+
+뜨지 않으면 **스크립트 편집기** 앱에서 `display notification "알림 시험입니다." with title "Lens"` 를 한 번 실행해 알림을 허용합니다. 묻지 않으면 시스템 설정 → 알림 → 스크립트 편집기에서 켭니다. 명령은 권한이 없어도 성공으로 끝나므로 화면으로 확인해야 합니다.
+
+켤 때마다 실행합니다. 화면은 `http://localhost:3000` 이고 Ctrl+C로 끕니다.
+
+```bash
+uv run dagster dev
+```
+
+- 처음 켤 때는 1분쯤 다른 터미널에서 `dagster` 명령을 실행하지 않습니다. 기록 저장소를 만드는 중에 함께 열면 저장소가 망가질 수 있습니다.
+- **켜면 바로 수집이 시작됩니다.** `data/raw/card/` 에 파일이 있으면 1~2분 안에 처음 한 번 실행합니다.
+- 파일을 넣으면 복사가 끝난 것을 확인하고 1~2분 뒤 한 번 실행합니다.
+- 월요일 08:00에 꺼져 있었다면 다시 켰을 때 한 번 실행합니다.
+- 꺼져 있는 동안에는 자동 실행도 알림도 없습니다.
+- 카드사 매핑(`ingestion/cards/`)을 추가하거나 고쳐도 자동으로 실행합니다. 이미 수집한 파일의 매핑을 고쳤다면 DB를 지우라는 오류로 실패합니다. 이때는 DB를 지운 뒤 Jobs의 `card_refresh` 를 한 번 실행합니다.
+- 시드, 모델, 파이썬 코드를 고쳤다면 Dagster를 껐다 켠 뒤 Jobs의 `card_refresh` 를 한 번 실행합니다.
+- 큰 파일은 다른 곳에 받은 뒤 `data/raw/` 로 옮깁니다. 주간 실행과 수동 실행은 복사가 끝나기를 기다리지 않습니다.
+
+실패하면 Mac에 "카드 데이터 갱신에 실패했습니다" 알림이 뜹니다. 화면의 Runs에서 실패한 실행을 열어 원인을 봅니다.
+
+| 원인 | 할 일 |
+| --- | --- |
+| 파일, 폴더, 매핑, 분류 규칙 오류 | 고치면 1~2분 뒤 자동으로 다시 실행됩니다 |
+| `DB를 열 수 없음` | 1분 간격으로 3번 더 시도한 뒤의 실패입니다. DB를 연 프로그램을 닫고 Jobs의 `card_refresh` 를 다시 실행합니다 |
+| `dbt build 실패` | 실패한 check를 봅니다. 고친 뒤 `card_refresh` 를 다시 실행합니다 |
+
+알림은 macOS의 "스크립트 편집기" 이름으로 처리됩니다. 알림을 누르면 스크립트 편집기가 열리는데, 원인은 거기에 없으니 닫고 Dagster 화면을 봅니다.
+
+화면 없이 한 번만 실행하려면 아래를 씁니다.
+
+```bash
+uv run dagster job execute -m orchestration.definitions -j card_refresh
+```
+
+실행 기록은 `data/dagster/` 에 있습니다. 가맹점명과 금액은 없지만 카드사, 파일 이름, 폴더 경로가 있으므로 공유하지 않습니다. 실패했을 때의 터미널 출력과 `transform/target/` 의 `dbt.log` 에는 가맹점명이나 금액이 섞일 수 있으니 공유하거나 AI 도구에 붙여 넣지 않습니다. 실행할 때마다 `transform/target/` 에 폴더가 하나씩 쌓입니다. Dagster를 끈 뒤 아래로 비웁니다.
+
+```bash
+uv run dbt clean --project-dir transform --profiles-dir transform
+```
+
 ### 모델 문서 보기
 
 ```bash
@@ -104,9 +159,11 @@ uv run pytest
 | [docs/stages/stage-0.md](docs/stages/stage-0.md) | 0단계 설계: 프로젝트 기반 |
 | [docs/stages/stage-1.md](docs/stages/stage-1.md) | 1단계 설계: 카드 CSV에서 월별 지출까지 |
 | [docs/stages/stage-2.md](docs/stages/stage-2.md) | 2단계 설계: 카테고리 분류와 월별 집계 |
+| [docs/stages/stage-3.md](docs/stages/stage-3.md) | 3단계 설계: 파일 감지, 주간 실행, 실패 알림 |
 | [docs/qa/stage-0-report.md](docs/qa/stage-0-report.md) | 0단계 완료 기준 검증 결과 |
 | [docs/qa/stage-1-report.md](docs/qa/stage-1-report.md) | 1단계 완료 기준 검증 결과 |
 | [docs/qa/stage-2-report.md](docs/qa/stage-2-report.md) | 2단계 완료 기준 검증 결과 |
+| [docs/qa/stage-3-report.md](docs/qa/stage-3-report.md) | 3단계 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
 | [.claude/agents/architect.md](.claude/agents/architect.md) | 설계 담당 에이전트 지침 |
 | [.claude/agents/reviewer.md](.claude/agents/reviewer.md) | 검수 담당 에이전트 지침 |

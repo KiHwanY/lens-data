@@ -19,7 +19,7 @@ from ingestion.card_files import (
 from ingestion.card_mapping import CardMapping, load_mapping
 from ingestion.card_transform import transform
 from ingestion.category_rules import RuleFile
-from ingestion.errors import IngestError, PartialIngestError
+from ingestion.errors import DatabaseBusyError, IngestError, PartialIngestError
 
 DEFAULT_RAW_DIR = warehouse.REPO_ROOT / "data" / "raw"
 DEFAULT_MAPPING_DIR = warehouse.REPO_ROOT / "ingestion" / "cards"
@@ -140,7 +140,7 @@ def _store(
     except ValueError as error:
         raise IngestError(str(error)) from None
     except (duckdb.Error, OSError):
-        raise IngestError("DB를 열 수 없음. 다른 프로그램이 사용 중일 수 있음") from None
+        raise DatabaseBusyError("DB를 열 수 없음. 다른 프로그램이 사용 중일 수 있음") from None
     try:
         con.execute("CREATE SCHEMA IF NOT EXISTS raw")
         con.execute(CREATE_TABLE)

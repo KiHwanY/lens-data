@@ -27,6 +27,9 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.dagster]
+module_name = "orchestration.definitions"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

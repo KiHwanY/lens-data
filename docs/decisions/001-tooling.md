@@ -156,7 +156,7 @@ mypy를 고른 이유는 Python wheel만으로 설치되고 `uv.lock` 하나로 
 | 도구 | 기본값 | 조치 | 시점 |
 | --- | --- | --- | --- |
 | dbt 1.x | 사용 통계 전송 켜짐. 실행 정보와 모델 내용의 해시를 보내며, 모델 원문과 이름은 보내지 않는다고 밝힘 ([문서](https://docs.getdbt.com/reference/global-configs/usage-stats)) | `dbt_project.yml` 의 `flags.send_anonymous_usage_stats: false` | 0단계 |
-| Dagster | 사용 통계를 수집하며 끄려면 설정이 필요. 파이프라인이 처리한 데이터와 자산 이름은 수집하지 않는다고 밝힘 ([문서](https://docs.dagster.io/about/telemetry)) | `telemetry.enabled: false` | 3단계 |
+| Dagster | 사용 통계를 수집하며 끄려면 설정이 필요. 파이프라인이 처리한 데이터와 자산 이름은 수집하지 않는다고 밝힘 ([문서](https://docs.dagster.io/about/telemetry)) | `dagster.yaml` 의 `telemetry.enabled: false` | 3단계에서 적용함 |
 | Evidence CLI | 전송 켜짐 ([문서](https://docs.evidence.dev/cli)) | 채택하면 `EVIDENCE_TELEMETRY_DISABLED=1` | 5단계 |
 
 지출 데이터 자체가 전송된다는 뜻은 아니다. `docs/architecture.md` 의 "외부로 나가는 요청은 공공 API뿐" 이라는 원칙과 맞추기 위한 조치다.
@@ -176,7 +176,8 @@ uv run dbt build --project-dir transform --profiles-dir transform
 
 - 다른 폴더에서 실행하면 그 아래에 `data/warehouse/` 가 없으므로 `Cannot open file` 오류로 실패한다. 엉뚱한 곳에 DB를 만들지 않는다 **[확인: `transform/` 에서 실행]**.
 - dbt 1.12는 실행 위치의 `.env` 를 자동으로 읽는다. 1단계부터 ingestion도 같은 방식으로 읽으므로 `LENS_DUCKDB_PATH` 를 `.env` 에 적어도 두 도구가 같은 DB를 쓴다 **[확인: 테스트]**. 셸 환경변수가 우선한다.
-- 실행 위치를 바꿔야 하면 `LENS_DUCKDB_PATH` 에 절대 경로를 준다. 3단계에서 Dagster가 dbt를 실행할 때 이 방법을 쓴다.
+- 실행 위치를 바꿔야 하면 `LENS_DUCKDB_PATH` 에 절대 경로를 준다. Dagster는 dbt를 `transform/` 에서 실행하므로 `orchestration/assets.py` 가 이 방법을 쓴다.
+- `dagster` 명령은 셸 환경변수보다 `.env` 를 우선한다(실행해 확인). ingestion과 dbt는 반대다.
 
 ## 7. 구현 단계 검증 항목
 

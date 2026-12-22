@@ -1,0 +1,114 @@
+"""수집과 dbt를 감싼 asset.
+
+Dagster는 예외 메시지와 메타데이터를 저장한다. 값이 들어갈 수 있는 예외는 그대로 올리지 않는다.
+"""
+
+import os
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from dagster import (
+    AssetExecutionContext,
+    AssetKey,
+    AssetSpec,
+    Failure,
+    MaterializeResult,
+    RetryPolicy,
+    multi_asset,
+)
+from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
+
+from ingestion import card, warehouse
+from ingestion.errors import (
+    DatabaseBusyError,
+    IngestError,
+    PartialIngestError,
+    describe_unexpected,
+)
+
+TRANSACTIONS = AssetKey(["raw", "card_transactions"])
+CATEGORY_RULES = AssetKey(["raw", "card_category_rules"])
+
+
+@contextmanager
+def _database_path() -> Iterator[None]:
+    """dbt에 DB의 절대 경로를 넘긴다. dagster-dbt는 dbt를 transform/ 에서 실행한다."""
+    before = os.environ.get(warehouse.DUCKDB_PATH_ENV)
+    os.environ[warehouse.DUCKDB_PATH_ENV] = str(warehouse.warehouse_path())
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ[warehouse.DUCKDB_PATH_ENV]
+        else:
+            os.environ[warehouse.DUCKDB_PATH_ENV] = before
+
+
+def _load_project() -> DbtProject:
+    project = DbtProject(
+        warehouse.REPO_ROOT / "transform",
+        target_path=os.environ.get("DBT_TARGET_PATH", "target"),
+        dbt_executable=Path(sys.executable).parent / "dbt",
+    )
+    with _database_path():
+        # 모델이나 테스트를 고친 뒤의 옛 manifest를 쓰지 않도록 읽을 때마다 만든다.
+        project.preparer.prepare(project)
+    return project
+
+
+DBT_PROJECT = _load_project()
+
+
+@multi_asset(
+    name="ingest_card",
+    specs=[
+        AssetSpec(TRANSACTIONS, description="카드사 공통 거래 표", group_name="raw"),
+        AssetSpec(CATEGORY_RULES, description="개인 분류 규칙", group_name="raw"),
+    ],
+    retry_policy=RetryPolicy(max_retries=3, delay=60),
+)
+def ingest_card() -> Iterator[MaterializeResult[None]]:
+    result = _ingest()
+    yield MaterializeResult(
+        asset_key=TRANSACTIONS,
+        metadata={
+            "files": len(result.files),
+            "inserted_rows": result.inserted,
+            "unconverted": result.unconverted,
+            "missing_files": result.missing_files,
+            "unknown_folders": result.unknown_folders,
+            "suspicious_lines": sum(file.suspicious_lines for file in result.files),
+        },
+    )
+    yield MaterializeResult(asset_key=CATEGORY_RULES, metadata={"rules": result.rules or 0})
+
+
+def _ingest() -> card.IngestResult:
+    """수집하고, 실패는 저장해도 되는 메시지만 담아 알린다."""
+    try:
+        return card.ingest_cards(card.DEFAULT_RAW_DIR, card.DEFAULT_MAPPING_DIR)
+    except (DatabaseBusyError, PartialIngestError) as error:
+        # 다시 실행하면 해결되는 실패만 재시도한다.
+        raise Failure("\n".join(error.messages)) from None
+    except IngestError as error:
+        raise Failure("\n".join(error.messages), allow_retries=False) from None
+    except Exception as error:
+        raise Failure(describe_unexpected(error), allow_retries=False) from None
+
+
+@dbt_assets(manifest=DBT_PROJECT.manifest_path, project=DBT_PROJECT, name="dbt_build")
+def dbt_build(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
+    with _database_path():
+        # 수동 dbt 명령이 남긴 캐시에는 저장소 루트 기준의 시드 경로가 있어 여기서는 깨진다.
+        invocation = dbt.cli(["build", "--no-partial-parse"], context=context, raise_on_error=False)
+        yield from invocation.stream()
+    if not invocation.is_successful():
+        # 기본 예외에는 DuckDB 오류가 그대로 실려 값이 섞일 수 있다.
+        raise Failure(
+            "dbt build 실패. 실패한 check를 보거나 "
+            f"transform/target/{invocation.target_path.name}/dbt.log 를 확인",
+            allow_retries=False,
+        )
