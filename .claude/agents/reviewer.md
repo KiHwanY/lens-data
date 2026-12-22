@@ -38,6 +38,7 @@ model: inherit
 - Dagster asset 의존성 정확성
 - 하드코딩된 경로·날짜
 - 테스트가 가짜 데이터(`tests/fixtures/`)만 쓰는지
+- README 현행화: 모든 `.md` 파일이 `README.md` 문서 표에 있고 링크가 맞는가, 단계 상태와 실행 방법이 실제와 같은가. 어긋나면 [차단]
 
 ## 등급
 
