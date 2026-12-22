@@ -121,3 +121,23 @@
 - 미완료: 2단계 구현(사용자 승인 대기).
 
 ---
+## 2026-12-22 13:06 ~ 13:26 (약 20분)
+
+| 항목 | 내용 |
+| --- | --- |
+| 브랜치 | `main` |
+| 작업 디렉터리 | `/Users/kihwan/etc/lens` |
+| 변경 규모 | 32 files changed, +1397 / -51 |
+| 커밋 | `d68b976` |
+
+### 요청
+- 2단계(카테고리 분류)를 설계의 추천안대로 구현.
+
+### 처리 결과
+- `transform/seeds/` 에 카테고리 12개와 업종 규칙을, `int_card__transactions_categorized` 와 `fct_card_spending_by_category_monthly` 에 분류와 월별 집계를 만들었다. 가짜 카드 4종의 결과가 손 검산 표와 일치한다.
+- 가맹점 규칙은 소비 습관이 드러나므로 `ingestion/category_rules.py` 가 git에서 제외된 `data/raw/category_rules/card.csv` 를 읽게 했다. 미분류 목록은 `unclassified` 명령으로 본다.
+- 검수에서 [차단]은 없었다. 핵심 규칙 5개를 바꿔도 테스트가 잡지 못한다는 지적을 받아 dbt unit test 사례를 보강했고, 같은 변이 실험에서 모두 잡히는 것을 확인했다.
+- 전체 테스트 154개와 QA(AC1~AC18) 통과. QA가 찾은 설계 문서의 오류 2건(unit test 실행 명령, docs의 절대 경로 설명)을 고쳤다.
+- 미완료: 실제 카드사 매핑. 취소와 원거래의 승인번호가 같은지는 실제 카드에서 확인해야 한다.
+
+---
