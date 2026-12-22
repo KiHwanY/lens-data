@@ -7,7 +7,7 @@
 - 핵심 가치: 흩어진 개인 데이터(지출, 운동, 독서, 날씨 등)를 자동 수집 → 정제 → 모델링 → 주간 리포트로 자동 발행
 - 데이터 소스(초기)
   1. 카드/은행 거래내역 CSV (사용자가 `data/raw/` 에 수동으로 넣음)
-  2. 운동 기록 CSV 또는 JSON 내보내기 파일 (헬스 앱 export)
+  2. Apple 건강 내보내기 zip(XML). 운동 요약만 읽는다
   3. 독서 기록 (직접 관리하는 CSV)
   4. 공공 API: 날씨(기상청 또는 Open-Meteo), 환율
 - 최종 산출물: 매주 월요일 자동 생성되는 리포트 사이트 (지출 추이, 카테고리별 소비, 운동량과 날씨 상관관계, 독서 통계)
@@ -34,6 +34,7 @@
 ```
 ingestion/         소스별 수집·파싱 모듈 (Polars)
   cards/           카드사별 컬럼 매핑 (TOML)
+  templates/       사용자가 복사해 쓰는 빈 양식
 orchestration/     Dagster assets, jobs, schedules, sensors
 transform/         dbt 프로젝트
   models/staging/
@@ -41,6 +42,7 @@ transform/         dbt 프로젝트
   models/marts/
   seeds/           카테고리 목록, 일반 업종 규칙 (가맹점명 금지)
 reports/           Evidence 프로젝트
+data/inbox/health/ 건강 앱 내보내기 zip의 임시 보관함 (git 제외). 뽑은 뒤 사용자가 지움
 data/raw/          원본 파일 (git 제외)
 data/warehouse/    DuckDB 파일 (git 제외)
 README.md          현재 상태, 시작하기, 문서 목록
@@ -82,6 +84,7 @@ docs/
 ## 개인정보·보안 규칙 (필수)
 
 - `data/`, `*.duckdb`, `.env` 는 반드시 `.gitignore` 에 둔다.
+- 에이전트는 `data/inbox/` 를 열지 않는다. 건강 기록 전체가 들어 있다.
 - 실제 개인 데이터를 커밋·로그·테스트 픽스처·문서에 넣지 않는다.
 - 테스트는 가짜 샘플 데이터(`tests/fixtures/`)만 사용한다.
 - 카드번호·계좌번호 같은 식별 정보는 staging 단계에서 마스킹 또는 제거한다.
@@ -96,6 +99,8 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run python -m ingestion card        # 카드 CSV 수집. dbt보다 먼저 실행
+uv run python -m ingestion workout     # 임시 보관함의 건강 zip에서 운동만 수집
+uv run python -m ingestion reading     # 독서 CSV 수집
 uv run dagster dev                     # 켜면 data/raw 를 바로 수집한다. 사용자가 직접 실행
 uv run dagster job execute -m orchestration.definitions -j card_refresh   # 수집과 dbt build를 한 번 실행
 uv run dbt build --project-dir transform --profiles-dir transform
