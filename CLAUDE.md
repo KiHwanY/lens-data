@@ -39,6 +39,7 @@ transform/         dbt 프로젝트
   models/staging/
   models/intermediate/
   models/marts/
+  seeds/           카테고리 목록, 일반 업종 규칙 (가맹점명 금지)
 reports/           Evidence 프로젝트
 data/raw/          원본 파일 (git 제외)
 data/warehouse/    DuckDB 파일 (git 제외)
@@ -72,7 +73,7 @@ docs/
 
 - 원본(raw)은 절대 수정하지 않는다. 모든 변환은 dbt 또는 ingestion 모듈에서 재현 가능하게 한다.
 - 수집은 멱등(idempotent)이어야 한다. 같은 파일을 두 번 넣어도 중복이 생기지 않는다.
-- 모든 테이블에 소스 식별자와 수집 시각(`_loaded_at`) 컬럼을 포함한다.
+- 모든 테이블에 소스 식별자와 수집 시각(`_loaded_at`) 컬럼을 포함한다. dbt 시드는 git으로 관리하는 설정이므로 예외다.
 - dbt 모델마다 `unique` / `not_null` / `accepted_values` 등 최소 테스트와 description을 작성한다.
 - 날짜·시간은 KST(Asia/Seoul) 기준으로 명시적으로 변환한다. 시스템 타임존에 의존하지 않는다.
 - 금액은 정수(원 단위)로 저장한다.
@@ -96,5 +97,7 @@ uv run mypy
 uv run python -m ingestion card        # 카드 CSV 수집. dbt보다 먼저 실행
 uv run dagster dev
 uv run dbt build --project-dir transform --profiles-dir transform
+uv run python -m ingestion unclassified   # 미분류 가맹점 목록. 사용자가 직접 실행
+uv run dbt docs generate --project-dir transform --profiles-dir transform
 npm run dev --prefix reports   # 5단계 전 재결정
 ```

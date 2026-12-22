@@ -2,7 +2,7 @@ version: 2
 
 sources:
   - name: raw
-    description: ingestion이 적재한 원본 거래. 파일 사이의 중복이 남아 있다.
+    description: ingestion이 적재한 원본. 거래에는 파일 사이의 중복이 남아 있다.
     schema: raw
     tables:
       - name: card_transactions
@@ -42,3 +42,22 @@ sources:
             description: 원본 파일의 실제 줄 번호
           - name: _loaded_at
             description: 수집 시각
+      - name: card_category_rules
+        description: 사용자가 정한 분류 규칙. 규칙 파일이 없으면 비어 있다.
+        columns:
+          - name: match_type
+            description: 일치 방식. exact, contains(가맹점명), industry(업종)
+          - name: pattern
+            description: 사용자가 적은 가맹점명 또는 업종. 소비 습관이 드러나는 값이다
+          - name: category
+            description: 카테고리
+          - name: _source
+            description: 항상 personal
+          - name: _source_file
+            description: 규칙 파일 이름
+          - name: _source_file_hash
+            description: 규칙 파일 바이트의 SHA-256
+          - name: _source_row_number
+            description: 규칙 파일의 실제 줄 번호
+          - name: _loaded_at
+            description: 이 내용을 처음 적재한 시각

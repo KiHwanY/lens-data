@@ -4,5 +4,5 @@ select
     cast(coalesce(sum(spend_krw), 0) as bigint) as spend_krw,
     count(*) filter (where spend_krw is null) as unconverted_count,
     max(_loaded_at) as _loaded_at
-from {{ ref('stg_card__transactions') }}
+from {{ ref('int_card__transactions_categorized') }}
 group by 1, 2

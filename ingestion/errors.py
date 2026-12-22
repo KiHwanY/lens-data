@@ -9,3 +9,7 @@ class IngestError(Exception):
     def __init__(self, messages: str | Sequence[str]) -> None:
         self.messages = [messages] if isinstance(messages, str) else list(messages)
         super().__init__("\n".join(self.messages))
+
+
+class PartialIngestError(IngestError):
+    """거래는 적재했지만 뒤의 작업이 실패했다. 다시 실행하면 맞춰진다."""

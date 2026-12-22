@@ -1,0 +1,32 @@
+version: 2
+
+seeds:
+  - name: card_categories
+    description: >
+      지출 카테고리 목록. '미분류'는 맞는 규칙이 없다는 상태이므로 여기에 넣지 않는다.
+      git으로 관리하는 설정이라 _source와 _loaded_at이 없다.
+    config:
+      column_types:
+        category: varchar
+        description: varchar
+    columns:
+      - name: category
+        description: 카테고리 이름. 규칙과 mart가 이 값을 그대로 쓴다
+        data_tests: [unique, not_null]
+      - name: description
+        description: 카테고리에 넣는 지출의 기준
+
+  - name: card_industry_rules
+    description: >
+      카드사 업종별 카테고리. 일반적인 업종명만 두고 가맹점명은 적지 않는다.
+      git으로 관리하는 설정이라 _source와 _loaded_at이 없다.
+    config:
+      column_types:
+        industry: varchar
+        category: varchar
+    columns:
+      - name: industry
+        description: 카드사가 준 업종명
+        data_tests: [unique, not_null]
+      - name: category
+        description: 카테고리. 목록에 있는 값인지는 stg_card__category_rules에서 확인한다

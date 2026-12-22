@@ -1,6 +1,6 @@
 # Stage 2. dbt 본격화(카테고리)
 
-> 상태: 승인 대기 (2026-12-22 작성)
+> 상태: 완료 (2026-12-22). QA 결과: `docs/qa/stage-2-report.md`. 열린 질문 1~3은 모두 추천안 (가)로 정했다.
 > 버전과 도구 근거: `docs/decisions/001-tooling.md`. 외부 링크는 모두 2026-12-22에 확인했다.
 > 표기: **[문서]** 공식 문서에서 읽음 / **[소스]** `.venv` 에 설치된 코드에서 읽음 / **[가정]** 실제 카드 파일로 확인해야 함 / **[미확인]** 구현하면서 실행으로 확인 (V 항목)
 
@@ -118,6 +118,7 @@ industry,서점,교육
 | --- | --- |
 | 폴더나 파일이 없음 | 정상. 규칙 0개 |
 | 헤더만 있음 | 정상. 규칙 0개 |
+| `<raw-dir>` 바로 아래에 `card`, `category_rules` 가 아닌 폴더가 있음 | 수집은 하되 개수를 알린다. 폴더 이름의 오타로 규칙이 무시된 것을 알 수 있다 |
 | 0바이트, 글자를 읽을 수 없음, CSV 형식 오류 | 실패 |
 | `category_rules/` 에 `card.csv` 가 아닌 것이 있음 (`.` 으로 시작하는 파일 제외) | 실패. 이름은 출력하지 않는다. 잘못 붙인 이름 때문에 규칙이 조용히 무시되지 않는다 |
 | 헤더가 위 세 열과 다름 (순서는 무관) | 실패. 필요한 열 이름만 출력 |
@@ -312,6 +313,7 @@ staging의 거래 1건이 1행이다. 행을 거르지 않는다.
 | `가짜상점` / 없음 | `contains 가짜` 기타, `contains 상점` 쇼핑 | 기타 / `merchant_contains` (길이가 같아 오름차순) |
 | `없는책방` / 서점 | 개인 `industry 서점` 교육, 공용 `industry 서점` 문화·여가 | 교육 / `industry` |
 | `상상마트` / 서점 | `contains 상상마트` 마트·편의점 | 마트·편의점 / `merchant_contains` (업종보다 우선) |
+| `상상가게` / 아주긴업종이름 | `contains 상상` 쇼핑, `industry 아주긴업종이름` 교육 | 쇼핑 / `merchant_contains` (업종 규칙이 더 길어도 우선) |
 | `모르는가게` / 해외 | 없음 | 미분류 / `none` |
 | `모르는가게` / 없음 | 없음 | 미분류 / `none` |
 
@@ -326,6 +328,11 @@ staging의 거래 1건이 1행이다. 행을 거르지 않는다.
 | 승인번호가 같은 원거래가 둘 | 더 늦은 원거래의 카테고리 |
 | 승인번호가 없음 | 자신의 규칙 |
 | 원거래가 미분류이고 취소 행에는 맞는 규칙이 있음 | 미분류, `original_purchase` |
+| 승인번호가 같지만 카드사가 다름 | 자신의 규칙 |
+| 결제한 날에 취소 | 원거래의 카테고리 |
+| 원화 금액이 없는 외화 취소 | 원거래의 카테고리 |
+| 취소 금액이 음수로 왔고 절댓값이 원거래보다 큼 | 자신의 규칙 |
+| 원거래의 상태가 `cancelled_purchase` | 원거래의 카테고리 |
 
 ### 미분류를 줄이는 흐름
 
@@ -360,7 +367,7 @@ uv run dbt docs serve --project-dir transform --profiles-dir transform
 | 외부에서 접속할 수 있나 | 아니다. 기본 호스트가 `127.0.0.1` 이다. `--host` 를 바꾸지 않는다 **[소스: `dbt/cli/params.py`]** |
 | 외부로 요청을 보내나 | 페이지에 추적 코드가 있지만 manifest의 `send_anonymous_usage_stats` 가 `true` 일 때만 외부 스크립트를 읽는다. 이 프로젝트는 `false` 다 **[소스: `dbt/task/docs/index.html`, 현재 `manifest.json`]**. 그 밖의 요청이 없는지는 V5에서 본다 |
 | 거래 값이 들어가나 | 카탈로그는 DB의 표·열 이름, 타입, 주석만 조회한다 **[소스: `dbt/include/duckdb/macros/catalog.sql`]**. 개인 규칙은 DB에만 있어 들어가지 않는다 |
-| 경로가 들어가나 | **들어간다.** 시드의 `root_path` 가 manifest에 기록되며 저장소의 절대 경로(사용자 이름 포함)다 **[소스: `artifacts/resources/v1/seed.py`, `adapters/duckdb/impl.py`]**. 지금은 시드가 없어 경로도 없다. 생성물을 공유하지 않고 `--static` 도 쓰지 않는다 |
+| 경로가 들어가나 | 위 명령으로 실행하면 **들어가지 않는다.** 시드의 `root_path` 는 상대 경로 `transform` 이다 (QA에서 확인). `--project-dir` 에 절대 경로를 주면 들어갈 수 있으므로 생성물을 공유하지 않고 `--static` 도 쓰지 않는다 |
 | git에서 제외되나 | 된다. 생성물은 모두 `transform/target/` 에 있고 `.gitignore` 에 이미 있다 |
 
 모든 시드, 모델, 열과 새 source 표에 description을 쓴다.
@@ -522,11 +529,11 @@ T5의 문서 갱신 (같은 커밋에서):
 
 | 번호 | 확인할 것 | 실패하면 | 결과 |
 | --- | --- | --- | --- |
-| V1 | 시드가 `seeds` 스키마에 한글 그대로 적재되고 `main_seeds` 는 없음 | 매크로 또는 설정 수정 | |
-| V2 | dbt 1.12.8 + dbt-duckdb 1.12.0에서 view 모델의 unit test가 동작 | 같은 사례를 pytest로 옮긴다. `PASS` 는 63이 된다 | |
-| V3 | `translate` 가 여러 바이트 문자에서 전각 → 반각으로 바꾸고, `\p{Z}` 가 전각 공백과 NBSP를 잡음 | 정규식 치환이나 문자 단위 변환으로 대체 | |
-| V4 | `dbt build` 요약이 65를 세고, 수집 없이 빌드하면 `ERROR=2` | 실제 값으로 문서와 테스트 수정 | |
-| V5 | docs 페이지를 열 때 `localhost` 외의 요청이 0건 (브라우저 개발자 도구, 사람이 확인) | `serve` 대신 `generate` 만 쓰고 사용자에게 알림 | |
+| V1 | 시드가 `seeds` 스키마에 한글 그대로 적재되고 `main_seeds` 는 없음 | 매크로 또는 설정 수정 | 통과. pytest로 고정 |
+| V2 | dbt 1.12.8 + dbt-duckdb 1.12.0에서 view 모델의 unit test가 동작 | 같은 사례를 pytest로 옮긴다. `PASS` 는 63이 된다 | 통과. unit test 2개가 `dbt build` 에서 실행됨 |
+| V3 | `translate` 가 여러 바이트 문자에서 전각 → 반각으로 바꾸고, `\p{Z}` 가 전각 공백과 NBSP를 잡음 | 정규식 치환이나 문자 단위 변환으로 대체 | 통과. 기본 다국어 평면(BMP)의 모든 글자에서 Python과 dbt의 결과가 같음을 pytest로 고정 |
+| V4 | `dbt build` 요약이 65를 세고, 수집 없이 빌드하면 `ERROR=2` | 실제 값으로 문서와 테스트 수정 | 통과. 65와 `ERROR=2` |
+| V5 | docs 페이지를 열 때 `localhost` 외의 요청이 0건 (브라우저 개발자 도구, 사람이 확인) | `serve` 대신 `generate` 만 쓰고 사용자에게 알림 | 통과. 개요와 모델 페이지에서 `localhost` 외의 요청 0건 (내장 브라우저의 리소스 목록) |
 
 ## 완료 기준
 
@@ -557,7 +564,7 @@ build() { uv run dbt build --project-dir transform --profiles-dir transform; }
 | AC11 | 규칙의 줄 순서를 뒤집은 사본과, CP949로 바꾼 사본을 각각 새 DB에 수집하고 빌드 | 두 경우 모두 AC4와 같음 |
 | AC12 | 아래 "잘못된 규칙" 9가지를 각각 AC2의 DB에 수집. 새 거래 파일 1개를 함께 넣는다 | 모두 종료 코드 1. raw 거래 32행과 규칙 9행 불변. 메시지에 위치와 이유가 있고 심은 값(`비밀가게`, `7777777`)은 표준 출력과 표준 오류에 0건 |
 | AC13 | 잘못된 거래 파일 1개와 바뀐 규칙 파일을 함께 수집 | 종료 코드 1. 거래와 규칙 모두 불변 |
-| AC14 | `build` 의 unit test 2개 (`dbt build --select "resource_type:unit_test"`, 안 되면 전체 `build` 출력) | 2개 통과 |
+| AC14 | `build` 의 unit test 2개 (AC2의 DB에서 `build` 후 `uv run dbt test --select test_type:unit --project-dir transform --profiles-dir transform`. `dbt build --select "resource_type:unit_test"` 는 아무것도 실행하지 않고 종료 코드 0이므로 쓰지 않는다) | 2개 통과 |
 | AC15 | 시드 `card_industry_rules` 의 카테고리 하나를 모르는 값으로 바꾼 `transform` 사본으로 `build` | 종료 코드 0이 아님. relationships 테스트가 실패로 표시됨 |
 | AC16 | `uv run dbt docs generate --project-dir transform --profiles-dir transform` (AC3의 DB) | 종료 코드 0. `index.html`, `catalog.json`, `manifest.json` 생성. `catalog.json` 에 모델 5개, 시드 2개, source 2개. 세 파일에 `가짜커피`, `김가짜`, `00000007` 0건. manifest의 `send_anonymous_usage_stats` 는 `false` |
 | AC17 | AC3의 DB에서 모든 스키마의 문자열 컬럼 검색 | 1단계 AC9와 같은 결과. marts의 문자열 컬럼은 `_source` 와 `category` 뿐. `main_seeds`, `main_intermediate` 없음. 타입이 정의 표와 일치 |
@@ -601,12 +608,12 @@ qa와 에이전트는 `unclassified` 를 임시 DB로만 실행한다.
 | 개인정보 | 업종 시드에 실제 가맹점명을 적음 | 가맹점은 개인 규칙에만 적는다. 시드에는 가맹점 일치 방식 자체가 없다. reviewer가 시드 변경을 확인 |
 | 개인정보 | 미분류 목록을 AI 도구나 이슈에 붙여 넣음 | README에 주의를 적는다. 도움이 필요하면 가짜 이름으로 바꿔 묻는다 |
 | 개인정보 | 가맹점명에 사람 이름이 있음 | 1단계와 같은 한계. marts에는 가맹점명이 없다 |
-| 개인정보 | docs 생성물에 저장소의 절대 경로가 들어감 | git 제외, 공유하지 않음 |
+| 개인정보 | docs 생성물에 저장소의 절대 경로가 들어갈 수 있음 | git 제외, 공유하지 않음 |
 | 운영 | 개인 규칙은 git에 없어 지워지면 복구할 수 없음 | `data/raw/` 를 원본과 함께 로컬에 백업한다 |
 
 ## 열린 질문
 
-모두 추천안으로 바로 시작할 수 있다.
+2026-12-22에 모두 (가)로 정했다.
 
 1. **카테고리 12개를 이대로 쓸지**
    - (가) 위 목록 그대로 (나) 이름이나 묶음을 바꿔서 시작 (예: 편의점을 따로, 구독 서비스를 따로)

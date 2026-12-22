@@ -1,4 +1,4 @@
-"""카드 수집부터 월별 지출까지. 가짜 픽스처와 임시 DB만 쓴다."""
+"""카드 수집부터 월별·카테고리별 지출까지. 가짜 픽스처와 임시 DB만 쓴다."""
 
 import os
 import shutil
@@ -11,7 +11,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from ingestion import warehouse
+from ingestion import category_rules, warehouse
 from ingestion.__main__ import main
 from ingestion.card import CREATE_TABLE, DEFAULT_MAPPING_DIR
 
@@ -30,6 +30,52 @@ EXPECTED_MART = [
     (FEB, "fake_a", 49_900, 1),
     (FEB, "fake_c", 24_500, 0),
 ]
+# 월, 카드사, 카테고리, 지출, 미환산 건수. 손으로 더한 값 (docs/stages/stage-2.md)
+EXPECTED_CATEGORIES = [
+    (JAN, "fake_a", "마트·편의점", 15_500, 0),
+    (JAN, "fake_a", "문화·여가", 0, 0),
+    (JAN, "fake_a", "쇼핑", 350_000, 0),
+    (JAN, "fake_a", "카페·간식", 4_500, 0),
+    (JAN, "fake_b", "문화·여가", 25_000, 0),
+    (JAN, "fake_b", "쇼핑", 0, 0),
+    (JAN, "fake_b", "의료·건강", 8_000, 0),
+    (JAN, "fake_b", "카페·간식", 0, 0),
+    (JAN, "fake_c", "교통·차량", 60_000, 0),
+    (JAN, "fake_c", "카페·간식", 13_500, 0),
+    (FEB, "fake_a", "쇼핑", -34_600, 0),
+    (FEB, "fake_a", "여행", 0, 1),
+    (FEB, "fake_a", "외식", 80_000, 0),
+    (FEB, "fake_a", "카페·간식", 4_500, 0),
+    (FEB, "fake_c", "교통·차량", -60_000, 0),
+    (FEB, "fake_c", "문화·여가", 80_000, 0),
+    (FEB, "fake_c", "카페·간식", 4_500, 0),
+]
+OCT, NOV, DEC = date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1)
+EXPECTED_SAMPLE = {
+    (OCT, "교통·차량"): (135_850, 0),
+    (OCT, "마트·편의점"): (151_000, 0),
+    (OCT, "문화·여가"): (59_000, 0),
+    (OCT, "쇼핑"): (1_290_000, 0),
+    (OCT, "외식"): (64_600, 0),
+    (OCT, "의료·건강"): (33_200, 0),
+    (OCT, "카페·간식"): (66_700, 0),
+    (NOV, "교통·차량"): (344_400, 0),
+    (NOV, "마트·편의점"): (302_500, 0),
+    (NOV, "문화·여가"): (44_300, 0),
+    (NOV, "미분류"): (32_150, 0),
+    (NOV, "쇼핑"): (240_000, 0),
+    (NOV, "외식"): (121_400, 0),
+    (NOV, "의료·건강"): (21_800, 0),
+    (NOV, "카페·간식"): (43_500, 0),
+    (DEC, "교통·차량"): (149_500, 0),
+    (DEC, "마트·편의점"): (122_700, 0),
+    (DEC, "문화·여가"): (26_200, 0),
+    (DEC, "미분류"): (0, 1),
+    (DEC, "쇼핑"): (-240_000, 0),
+    (DEC, "여행"): (200_000, 0),
+    (DEC, "의료·건강"): (10_400, 0),
+    (DEC, "카페·간식"): (20_200, 0),
+}
 
 
 def ingest(raw: Path = RAW, mappings: Path = MAPPINGS) -> int:
@@ -76,6 +122,17 @@ def mart() -> list[tuple[object, ...]]:
     )
 
 
+def categories() -> list[tuple[object, ...]]:
+    return query(
+        "SELECT spend_month, _source, category, spend_krw, unconverted_count "
+        "FROM marts.fct_card_spending_by_category_monthly ORDER BY 1, 2, 3"
+    )
+
+
+def sample_categories() -> dict[tuple[object, object], tuple[object, object]]:
+    return {(month, name): (spend, count) for month, _, name, spend, count in categories()}
+
+
 def raw_count() -> object:
     return query("SELECT count(*) FROM raw.card_transactions")[0][0]
 
@@ -95,7 +152,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(warehouse.DUCKDB_PATH_ENV, str(path))
         assert ingest() == 0
-        assert "PASS=25 WARN=0 ERROR=0 SKIP=0" in dbt_build(work)
+        assert "PASS=65 WARN=0 ERROR=0 SKIP=0" in dbt_build(work)
         yield path
 
 
@@ -105,6 +162,18 @@ class TestBuiltWarehouse:
         assert mart() == EXPECTED_MART
         assert raw_count() == 32
         assert query("SELECT count(*) FROM staging.stg_card__transactions") == [(24,)]
+
+    def test_category_spending_matches_hand_calculation(self) -> None:
+        assert categories() == EXPECTED_CATEGORIES
+        assert query("SELECT count(*) FROM intermediate.int_card__transactions_categorized") == [
+            (24,)
+        ]
+
+    def test_unclassified_command_reports_nothing_left(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert main(["unclassified"]) == 0
+        assert capsys.readouterr().out == "미분류 거래 없음\n"
 
     def test_cancellations_and_installments(self) -> None:
         rows = query(
@@ -131,7 +200,17 @@ class TestBuiltWarehouse:
             "SELECT schema_name, table_name, column_name FROM duckdb_columns() "
             "WHERE NOT internal AND data_type = 'VARCHAR'"
         )
-        assert {schema for schema, _, _ in columns} == {"raw", "staging", "marts"}
+        assert {schema for schema, _, _ in columns} == {
+            "raw",
+            "seeds",
+            "staging",
+            "intermediate",
+            "marts",
+        }
+        assert {column for schema, _, column in columns if schema == "marts"} == {
+            "_source",
+            "category",
+        }
         found = {
             (schema, column, value): count
             for schema, table, column in columns
@@ -150,8 +229,9 @@ class TestBuiltWarehouse:
 
     def test_schemas_and_types(self) -> None:
         schemas = query("SELECT DISTINCT schema_name FROM duckdb_schemas() WHERE NOT internal")
-        assert {"raw", "staging", "marts"} <= {name for (name,) in schemas}
-        assert not {"main_staging", "main_marts"} & {name for (name,) in schemas}
+        names = {str(name) for (name,) in schemas}
+        assert {"raw", "seeds", "staging", "intermediate", "marts"} <= names
+        assert not {name for name in names if name.startswith("main_")}
         types = {
             (table, column): kind
             for table, column, kind in query(
@@ -261,7 +341,8 @@ def test_edge_cases_in_staging(db: Path, tmp_path: Path) -> None:
     )
     assert ingest(raw, mappings) == 0
     output = dbt_build(tmp_path)
-    assert "PASS=24 WARN=1 ERROR=0 SKIP=0" in output
+    # 금액 충돌 1건과 규칙이 없는 미분류
+    assert "PASS=63 WARN=2 ERROR=0 SKIP=0" in output
 
     assert query(
         "SELECT merchant_name, spend_krw FROM staging.stg_card__transactions "
@@ -280,10 +361,22 @@ def test_edge_cases_in_staging(db: Path, tmp_path: Path) -> None:
     ) == [("가짜가게 ****", "가짜카드 ****")]
 
 
-def test_sample_card_runs_with_registered_mappings(db: Path, tmp_path: Path) -> None:
-    """README의 시험 실행. 등록된 매핑 폴더를 그대로 쓴다."""
+def test_sample_card_runs_with_registered_mappings(
+    db: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """README의 시험 실행. 등록된 매핑 폴더를 그대로 쓴다. 개인 규칙은 없다."""
     assert ingest(FIXTURES / "sample", DEFAULT_MAPPING_DIR) == 0
-    assert "PASS=25 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    assert "개인 분류 규칙 파일 없음" in capsys.readouterr().out
+    output = dbt_build(tmp_path)
+    assert "PASS=64 WARN=1 ERROR=0 SKIP=0" in output
+    assert "FAKE BOOKS" not in output
+    assert "FAKE BOOKS" not in (tmp_path / "logs" / "dbt.log").read_text(encoding="utf-8")
+    assert sample_categories() == EXPECTED_SAMPLE
+    assert main(["unclassified"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "FAKE BOOKS (업종: 해외): 1건, 32,150원, 마지막 거래 2026-11-20",
+        "FAKE HOTEL (업종: 해외): 1건, 0원, 원화 금액 없음 1건, 마지막 거래 2026-12-18",
+    ]
     # 픽스처를 만들 때 파이프라인과 따로 더한 값
     assert mart() == [
         (date(2026, 10, 1), "sample_card", 1_800_350, 0),
@@ -292,15 +385,120 @@ def test_sample_card_runs_with_registered_mappings(db: Path, tmp_path: Path) -> 
     ]
 
 
+def test_personal_rules_can_be_added_and_removed(db: Path, tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    shutil.copytree(FIXTURES / "sample", raw)
+    rules = raw / "category_rules" / "card.csv"
+    rules.parent.mkdir()
+    rules.write_text(
+        "match_type,pattern,category\nexact,FAKE BOOKS,문화·여가\nexact,fake hotel,여행\n",
+        encoding="utf-8",
+    )
+    assert ingest(raw, DEFAULT_MAPPING_DIR) == 0
+    assert "PASS=65 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    expected = {key: value for key, value in EXPECTED_SAMPLE.items() if key[1] != "미분류"}
+    expected[NOV, "문화·여가"] = (76_450, 0)
+    expected[DEC, "여행"] = (200_000, 1)
+    assert sample_categories() == expected
+
+    rules.unlink()
+    assert ingest(raw, DEFAULT_MAPPING_DIR) == 0
+    assert query("SELECT count(*) FROM raw.card_category_rules") == [(0,)]
+    dbt_build(tmp_path)
+    assert sample_categories() == EXPECTED_SAMPLE
+
+
+def test_without_rules_total_is_kept_as_unclassified(db: Path, tmp_path: Path) -> None:
+    shutil.copytree(RAW / "card", tmp_path / "raw" / "card")
+    assert ingest(tmp_path / "raw") == 0
+    assert "PASS=64 WARN=1 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    rows = categories()
+    assert len(rows) == 11
+    assert [(row[0], row[1], row[3], row[4]) for row in rows if row[2] == "미분류"] == [
+        (JAN, "fake_b", 33_000, 0),
+        (JAN, "fake_c", 73_500, 0),
+        (FEB, "fake_a", 15_400, 1),
+        (FEB, "fake_c", 24_500, 0),
+    ]
+    assert mart() == EXPECTED_MART
+
+
+@pytest.mark.parametrize("bad", ["rules", "transactions"])
+def test_bad_rules_and_bad_transactions_block_each_other(
+    db: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    assert ingest() == 0
+    raw = tmp_path / "raw"
+    shutil.copytree(RAW, raw)
+    category = "비밀가게" if bad == "rules" else "기타"
+    amount = "100" if bad == "rules" else "백원"
+    (raw / "category_rules/card.csv").write_text(
+        f"match_type,pattern,category\ncontains,가짜마트,{category}\n", encoding="utf-8"
+    )
+    (raw / "card/fake_c/2026-03.csv").write_text(
+        f"날짜,내용,금액\n2026-03-01,가짜마트,{amount}\n", encoding="utf-8"
+    )
+    assert ingest(raw) == 1
+    err = capsys.readouterr().err
+    assert ("category_rules/card.csv: 2행 category" in err) == (bad == "rules")
+    assert "아무것도 적재하지 않았습니다" in err
+    assert "비밀가게" not in err
+    assert raw_count() == 32
+    assert query("SELECT count(*) FROM raw.card_category_rules") == [(9,)]
+
+
+def test_rule_failure_after_loading_is_reported_as_partial(
+    db: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise duckdb.IOException("비밀가게")
+
+    monkeypatch.setattr(category_rules, "replace_rules", fail)
+    assert ingest() == 1
+    err = capsys.readouterr().err
+    assert "거래는 적재했지만 분류 규칙은 반영하지 못함" in err
+    assert "아무것도 적재하지 않았습니다" not in err
+    assert "비밀가게" not in err
+    assert raw_count() == 32
+
+
+def test_misspelled_rules_folder_is_reported(
+    db: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = tmp_path / "raw"
+    shutil.copytree(RAW, raw)
+    assert ingest(raw) == 0
+    assert "쓰지 않는 폴더" not in capsys.readouterr().out
+    (raw / "category_rules").rename(raw / "비밀가게")
+    assert ingest(raw) == 0
+    out = capsys.readouterr().out
+    assert "쓰지 않는 폴더가 1개" in out
+    assert "비밀가게" not in out
+
+
+def test_unclassified_needs_database_and_models(
+    db: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["unclassified"]) == 1
+    assert "DB가 없음" in capsys.readouterr().err
+    assert ingest() == 0
+    assert main(["unclassified"]) == 1
+    err = capsys.readouterr().err
+    assert "dbt build를 먼저 실행" in err
+    assert "수집 실패" not in err
+    assert str(db) not in err
+
+
 def test_build_without_ingestion_fails_and_empty_raw_succeeds(db: Path, tmp_path: Path) -> None:
     warehouse.connect().close()
-    with pytest.raises(AssertionError, match="ERROR=1"):
+    with pytest.raises(AssertionError, match="ERROR=2"):
         dbt_build(tmp_path)
     con = warehouse.connect()
     con.execute("CREATE SCHEMA raw")
     con.execute(CREATE_TABLE)
+    con.execute(category_rules.CREATE_TABLE)
     con.close()
-    assert "PASS=25 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    assert "PASS=65 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
     assert mart() == []
 
 
@@ -351,6 +549,7 @@ def test_other_encodings_give_same_result(db: Path, tmp_path: Path, encoding: st
     assert ingest(raw) == 0
     dbt_build(tmp_path)
     assert mart() == EXPECTED_MART
+    assert categories() == EXPECTED_CATEGORIES
 
 
 GOOD_ROW = "2026-01-09,비밀가게,7777777"

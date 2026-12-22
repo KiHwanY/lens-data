@@ -46,10 +46,10 @@ def find_card_files(raw_dir: Path, known_sources: set[str]) -> tuple[list[CardFi
     """``raw_dir/card/<카드사>/`` 의 파일과, 규칙에 어긋난 항목의 오류를 돌려준다."""
     files: list[CardFile] = []
     errors: list[str] = []
-    for index, entry in enumerate(_entries(raw_dir), start=1):
+    for index, entry in enumerate(visible_entries(raw_dir), start=1):
         if not entry.is_dir():
             errors.append(f"원본 폴더의 이름순 {index}번째 항목: card/<카드사>/ 아래에 있어야 함")
-    for index, folder in enumerate(_entries(raw_dir / "card"), start=1):
+    for index, folder in enumerate(visible_entries(raw_dir / "card"), start=1):
         where = f"card 폴더의 이름순 {index}번째 항목"
         if not folder.is_dir():
             errors.append(f"{where}: 카드사 폴더 아래에 있어야 함")
@@ -63,7 +63,7 @@ def find_card_files(raw_dir: Path, known_sources: set[str]) -> tuple[list[CardFi
 
 
 def _collect(folder: Path, files: list[CardFile], errors: list[str]) -> None:
-    for index, path in enumerate(_entries(folder), start=1):
+    for index, path in enumerate(visible_entries(folder), start=1):
         where = f"{folder.name} 폴더의 이름순 {index}번째 항목"
         if not path.is_file():
             errors.append(f"{where}: 파일이 아님. 하위 폴더는 쓰지 않음")
@@ -75,7 +75,7 @@ def _collect(folder: Path, files: list[CardFile], errors: list[str]) -> None:
             files.append(CardFile(folder.name, path))
 
 
-def _entries(folder: Path) -> list[Path]:
+def visible_entries(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []
     try:
@@ -90,7 +90,7 @@ def read_card_file(file: CardFile, mapping: CardMapping) -> CardTable:
         content = file.path.read_bytes()
     except OSError:
         raise IngestError(f"{file.label}: 파일을 읽을 수 없음") from None
-    records = _records(file.label, _decode(file.label, content))
+    records = read_records(file.label, decode_text(file.label, content))
 
     needed = mapping.file_columns
     found = next((at for at, (_, cells) in enumerate(records) if set(needed) <= set(cells)), None)
@@ -138,7 +138,7 @@ def _is_skipped(cells: list[str], index: dict[str, int], mapping: CardMapping) -
     )
 
 
-def _decode(label: str, content: bytes) -> str:
+def decode_text(label: str, content: bytes) -> str:
     if not content.strip():
         raise IngestError(f"{label}: 빈 파일")
     if content.startswith(_EXCEL_SIGNATURES):
@@ -151,7 +151,7 @@ def _decode(label: str, content: bytes) -> str:
     raise IngestError(f"{label}: 글자를 읽을 수 없음. UTF-8 또는 CP949로 저장해야 함")
 
 
-def _records(label: str, text: str) -> list[tuple[int, list[str]]]:
+def read_records(label: str, text: str) -> list[tuple[int, list[str]]]:
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     records: list[tuple[int, list[str]]] = []
     try:

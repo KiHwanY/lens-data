@@ -26,3 +26,39 @@ models:
       - name: _loaded_at
         description: 포함된 거래의 가장 늦은 수집 시각
         data_tests: [not_null]
+
+  - name: fct_card_spending_by_category_monthly
+    description: >
+      월별 카드사별 카테고리별 지출. 더하면 fct_card_spending_monthly와 같다.
+      거래가 없는 조합은 행이 없고, 분류되지 않은 지출은 '미분류'로 남는다.
+    data_tests:
+      - unique:
+          name: unique_fct_card_spending_by_category_monthly_key
+          arguments:
+            column_name: "(spend_month || '|' || _source || '|' || category)"
+    columns:
+      - name: spend_month
+        description: 그 달의 1일 (KST)
+        data_tests: [not_null]
+      - name: _source
+        description: 카드사 식별자
+        data_tests: [not_null]
+      - name: category
+        description: 카테고리 또는 '미분류'
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('card_categories')
+                field: category
+              config:
+                where: "category <> '미분류'"
+      - name: spend_krw
+        description: 지출 (원 단위 정수). 그 달의 취소가 더 크면 음수일 수 있다
+        data_tests: [not_null]
+      - name: unconverted_count
+        description: 원화 금액이 없어 합계에서 빠진 거래 수
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 포함된 거래의 가장 늦은 수집 시각
+        data_tests: [not_null]

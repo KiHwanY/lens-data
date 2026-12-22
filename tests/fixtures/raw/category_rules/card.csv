@@ -1,0 +1,10 @@
+match_type,pattern,category
+contains,fake,쇼핑
+exact,FAKE HOTEL,여행
+contains,약국,의료·건강
+contains,문구,쇼핑
+contains,극장,문화·여가
+contains,빵집,카페·간식
+contains,가짜커피,카페·간식
+contains,주유소,교통·차량
+contains,상상서점,문화·여가

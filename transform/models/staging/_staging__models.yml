@@ -61,3 +61,41 @@ models:
       - name: _loaded_at
         description: 채택된 행의 수집 시각
         data_tests: [not_null]
+
+  - name: stg_card__category_rules
+    description: 개인 분류 규칙과 공용 업종 규칙을 합친 것. 규칙 1개가 1행이다.
+    data_tests:
+      - unique:
+          name: unique_stg_card__category_rules_source_type_pattern
+          arguments:
+            column_name: "(_source || '|' || match_type || '|' || pattern_key)"
+    columns:
+      - name: match_type
+        description: 일치 방식. exact, contains(가맹점명), industry(업종)
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [exact, contains, industry]
+      - name: pattern_key
+        description: 비교용으로 바꾼 가맹점명 또는 업종
+        data_tests: [not_null]
+      - name: category
+        description: 카테고리
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('card_categories')
+                field: category
+      - name: priority
+        description: 작을수록 먼저 적용한다. 1 exact, 2 contains, 3 개인 업종, 4 공용 업종
+      - name: _source
+        description: personal(개인 규칙) 또는 seed(공용 업종 규칙)
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [personal, seed]
+      - name: _loaded_at
+        description: 개인 규칙의 적재 시각. 공용 규칙은 NULL

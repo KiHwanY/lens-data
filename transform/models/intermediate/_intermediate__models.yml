@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: int_card__transactions_categorized
+    description: >
+      카테고리가 붙은 카드 거래. staging의 거래 1건이 1행이며 행을 거르지 않는다.
+      별도 행으로 온 취소는 승인번호로 찾은 원거래의 카테고리를 따른다.
+    columns:
+      - name: transaction_id
+        description: staging의 거래 식별자
+        data_tests: [unique, not_null]
+      - name: transacted_date
+        description: 거래의 KST 날짜
+        data_tests: [not_null]
+      - name: merchant_name
+        description: 번호를 가린 가맹점명. 미분류 목록에만 쓴다
+        data_tests: [not_null]
+      - name: merchant_category
+        description: 카드사가 준 업종. 미분류 목록에만 쓴다
+      - name: spend_krw
+        description: 지출에 반영할 금액. 원화 금액이 없는 외화 거래는 NULL
+      - name: category
+        description: 카테고리. 맞는 규칙이 없으면 '미분류'
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('card_categories')
+                field: category
+              config:
+                where: "category <> '미분류'"
+      - name: category_basis
+        description: >
+          분류 근거. merchant_exact, merchant_contains, industry(업종),
+          original_purchase(취소의 원거래), none(미분류)
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [merchant_exact, merchant_contains, industry, original_purchase, none]
+      - name: _source
+        description: 카드사 식별자
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 거래의 수집 시각
+        data_tests: [not_null]

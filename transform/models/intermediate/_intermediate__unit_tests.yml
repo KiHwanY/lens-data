@@ -1,0 +1,102 @@
+version: 2
+
+unit_tests:
+  - name: unit_category_rule_precedence
+    description: 여러 규칙이 맞을 때 가장 구체적인 규칙 하나를 고른다.
+    model: int_card__transactions_categorized
+    given:
+      - input: ref('stg_card__transactions')
+        rows:
+          - {transaction_id: "exact_wins", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "FAKE HOTEL"}
+          - {transaction_id: "fullwidth", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "ＦＡＫＥ　Hotel"}
+          - {transaction_id: "longer_wins", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "상상마트 주유소"}
+          - {transaction_id: "same_length", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜상점"}
+          - {transaction_id: "personal_industry", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "없는책방", merchant_category: "서점"}
+          - {transaction_id: "merchant_first", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "상상마트", merchant_category: "서점"}
+          - {transaction_id: "unknown_industry", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "모르는가게", merchant_category: "해외"}
+          - {transaction_id: "no_industry", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "모르는가게"}
+          - {transaction_id: "short_merchant_first", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "상상가게", merchant_category: "아주긴업종이름"}
+      - input: ref('stg_card__category_rules')
+        rows:
+          - {match_type: contains, pattern_key: "fake", category: "쇼핑", priority: 2}
+          - {match_type: exact, pattern_key: "fakehotel", category: "여행", priority: 1}
+          - {match_type: contains, pattern_key: "상상마트", category: "마트·편의점", priority: 2}
+          - {match_type: contains, pattern_key: "주유소", category: "교통·차량", priority: 2}
+          - {match_type: contains, pattern_key: "상점", category: "쇼핑", priority: 2}
+          - {match_type: contains, pattern_key: "가짜", category: "기타", priority: 2}
+          - {match_type: contains, pattern_key: "상상", category: "쇼핑", priority: 2}
+          - {match_type: industry, pattern_key: "아주긴업종이름", category: "교육", priority: 4}
+          - {match_type: industry, pattern_key: "서점", category: "교육", priority: 3}
+          - {match_type: industry, pattern_key: "서점", category: "문화·여가", priority: 4}
+    expect:
+      rows:
+        - {transaction_id: exact_wins, category: "여행", category_basis: merchant_exact}
+        - {transaction_id: fullwidth, category: "여행", category_basis: merchant_exact}
+        - {transaction_id: longer_wins, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: same_length, category: "기타", category_basis: merchant_contains}
+        - {transaction_id: personal_industry, category: "교육", category_basis: industry}
+        - {transaction_id: merchant_first, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: unknown_industry, category: "미분류", category_basis: none}
+        - {transaction_id: no_industry, category: "미분류", category_basis: none}
+        - {transaction_id: short_merchant_first, category: "쇼핑", category_basis: merchant_contains}
+
+  - name: unit_refund_follows_original_purchase
+    description: 취소 행은 승인번호로 찾은 원거래의 카테고리를 따르고, 못 찾으면 자기 규칙을 쓴다.
+    model: int_card__transactions_categorized
+    given:
+      - input: ref('stg_card__transactions')
+        rows:
+          - {transaction_id: "p1", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "1"}
+          - {transaction_id: "r_renamed", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", merchant_category: "마트", approval_number: "1"}
+          - {transaction_id: "r_no_original", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "2"}
+          - {transaction_id: "p3", _source: "fake", record_type: "purchase", transacted_date: "2026-01-20", transacted_at: "2026-01-20 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "3"}
+          - {transaction_id: "r_before_original", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "3"}
+          - {transaction_id: "p4", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "4"}
+          - {transaction_id: "r_larger_amount", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -2000, amount_krw: 2000, merchant_name: "가짜마트", approval_number: "4"}
+          - {transaction_id: "p5a", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "5"}
+          - {transaction_id: "p5b", _source: "fake", record_type: "purchase", transacted_date: "2026-01-07", transacted_at: "2026-01-07 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜식당", approval_number: "5"}
+          - {transaction_id: "r_latest_of_two", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "5"}
+          - {transaction_id: "r_no_approval", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트"}
+          - {transaction_id: "p7", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "모르는가게", approval_number: "7"}
+          - {transaction_id: "r_unclassified_original", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "7"}
+          - {transaction_id: "p8", _source: "other", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "8"}
+          - {transaction_id: "r_other_card", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "8"}
+          - {transaction_id: "p9", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "9"}
+          - {transaction_id: "r_same_day", _source: "fake", record_type: "refund", transacted_date: "2026-01-05", transacted_at: "2026-01-05 10:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "9"}
+          - {transaction_id: "p10", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: null, amount_krw: null, merchant_name: "가짜서점", approval_number: "10"}
+          - {transaction_id: "r_without_won", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: null, amount_krw: null, merchant_name: "가짜마트", approval_number: "10"}
+          - {transaction_id: "p11", _source: "fake", record_type: "purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 1000, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "11"}
+          - {transaction_id: "r_larger_negative", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -2000, amount_krw: -2000, merchant_name: "가짜마트", approval_number: "11"}
+          - {transaction_id: "p12", _source: "fake", record_type: "cancelled_purchase", transacted_date: "2026-01-05", transacted_at: "2026-01-05 09:00:00+09", spend_krw: 0, amount_krw: 1000, merchant_name: "가짜서점", approval_number: "12"}
+          - {transaction_id: "r_of_cancelled", _source: "fake", record_type: "refund", transacted_date: "2026-01-10", transacted_at: "2026-01-10 09:00:00+09", spend_krw: -1000, amount_krw: 1000, merchant_name: "가짜마트", approval_number: "12"}
+      - input: ref('stg_card__category_rules')
+        rows:
+          - {match_type: contains, pattern_key: "서점", category: "문화·여가", priority: 2}
+          - {match_type: contains, pattern_key: "마트", category: "마트·편의점", priority: 2}
+          - {match_type: contains, pattern_key: "식당", category: "외식", priority: 2}
+          - {match_type: industry, pattern_key: "마트", category: "쇼핑", priority: 4}
+    expect:
+      rows:
+        - {transaction_id: p1, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_renamed, category: "문화·여가", category_basis: original_purchase}
+        - {transaction_id: r_no_original, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p3, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_before_original, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p4, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_larger_amount, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p5a, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: p5b, category: "외식", category_basis: merchant_contains}
+        - {transaction_id: r_latest_of_two, category: "외식", category_basis: original_purchase}
+        - {transaction_id: r_no_approval, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p7, category: "미분류", category_basis: none}
+        - {transaction_id: r_unclassified_original, category: "미분류", category_basis: original_purchase}
+        - {transaction_id: p8, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_other_card, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p9, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_same_day, category: "문화·여가", category_basis: original_purchase}
+        - {transaction_id: p10, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_without_won, category: "문화·여가", category_basis: original_purchase}
+        - {transaction_id: p11, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_larger_negative, category: "마트·편의점", category_basis: merchant_contains}
+        - {transaction_id: p12, category: "문화·여가", category_basis: merchant_contains}
+        - {transaction_id: r_of_cancelled, category: "문화·여가", category_basis: original_purchase}

@@ -1,6 +1,6 @@
 """카드 CSV 수집. 모든 파일이 올바를 때만 한 트랜잭션으로 적재한다."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -8,11 +8,18 @@ from zoneinfo import ZoneInfo
 import duckdb
 import polars as pl
 
-from ingestion import warehouse
-from ingestion.card_files import CardFile, CardTable, find_card_files, read_card_file
+from ingestion import category_rules, warehouse
+from ingestion.card_files import (
+    CardFile,
+    CardTable,
+    find_card_files,
+    read_card_file,
+    visible_entries,
+)
 from ingestion.card_mapping import CardMapping, load_mapping
 from ingestion.card_transform import transform
-from ingestion.errors import IngestError
+from ingestion.category_rules import RuleFile
+from ingestion.errors import IngestError, PartialIngestError
 
 DEFAULT_RAW_DIR = warehouse.REPO_ROOT / "data" / "raw"
 DEFAULT_MAPPING_DIR = warehouse.REPO_ROOT / "ingestion" / "cards"
@@ -65,10 +72,13 @@ class IngestResult:
     inserted: int
     unconverted: int
     missing_files: int
+    unknown_folders: int
+    # 규칙 파일이 없으면 None
+    rules: int | None
 
 
 def ingest_cards(raw_dir: Path, mapping_dir: Path) -> IngestResult:
-    """원본 폴더 전체를 검사하고 새 거래만 적재한다."""
+    """원본 폴더 전체를 검사하고, 새 거래를 적재한 뒤 분류 규칙을 파일과 맞춘다."""
     mappings = _load_mappings(mapping_dir)
     files, errors = find_card_files(raw_dir, set(mappings))
     loaded_at = datetime.now(ZoneInfo(warehouse.TIMEZONE))
@@ -85,9 +95,17 @@ def ingest_cards(raw_dir: Path, mapping_dir: Path) -> IngestResult:
             tables.append(table)
         except IngestError as error:
             errors.extend(_limited(file, error.messages))
+    rules = None
+    try:
+        rules = category_rules.load_rules(raw_dir)
+    except IngestError as error:
+        errors.extend(error.messages)
     if errors:
         raise IngestError(errors)
-    return _store(tables, frames)
+    stored = _store(tables, frames, rules, loaded_at)
+    known = {"card", category_rules.RULES_FOLDER}
+    unknown = sum(1 for entry in visible_entries(raw_dir) if entry.name not in known)
+    return replace(stored, unknown_folders=unknown)
 
 
 def _load_mappings(mapping_dir: Path) -> dict[str, CardMapping]:
@@ -110,7 +128,12 @@ def _limited(file: CardFile, messages: list[str]) -> list[str]:
     return [*messages[:MAX_ERRORS_PER_FILE], f"{file.label}: 그 밖에 오류 {extra}건"]
 
 
-def _store(tables: list[CardTable], frames: dict[str, pl.DataFrame]) -> IngestResult:
+def _store(
+    tables: list[CardTable],
+    frames: dict[str, pl.DataFrame],
+    rules: RuleFile | None,
+    loaded_at: datetime,
+) -> IngestResult:
     incoming = pl.concat(frames.values())
     try:
         con = warehouse.connect()
@@ -121,12 +144,14 @@ def _store(tables: list[CardTable], frames: dict[str, pl.DataFrame]) -> IngestRe
     try:
         con.execute("CREATE SCHEMA IF NOT EXISTS raw")
         con.execute(CREATE_TABLE)
+        con.execute(category_rules.CREATE_TABLE)
         stored = con.sql("SELECT * FROM raw.card_transactions").pl()
         known = set(stored["_source_file_hash"].to_list())
         _reject_changed(tables, frames, stored)
         inserted = warehouse.load_idempotent(
             con, incoming, schema="raw", table="card_transactions", key=KEY
         )
+        _apply_rules(con, rules, loaded_at)
     except duckdb.Error as error:
         raise IngestError(f"DB 작업 실패 ({type(error).__name__})") from None
     except warehouse.LoadError as error:
@@ -155,7 +180,21 @@ def _store(tables: list[CardTable], frames: dict[str, pl.DataFrame]) -> IngestRe
         inserted=inserted,
         unconverted=incoming["amount_krw"].null_count(),
         missing_files=len(known - set(frames)),
+        unknown_folders=0,
+        rules=None if rules is None else len(rules.rules),
     )
+
+
+def _apply_rules(
+    con: duckdb.DuckDBPyConnection, rules: RuleFile | None, loaded_at: datetime
+) -> None:
+    try:
+        category_rules.replace_rules(con, rules, loaded_at)
+    except duckdb.Error as error:
+        raise PartialIngestError(
+            "거래는 적재했지만 분류 규칙은 반영하지 못함 "
+            f"({type(error).__name__}). 다시 실행해야 함"
+        ) from None
 
 
 def _reject_changed(
