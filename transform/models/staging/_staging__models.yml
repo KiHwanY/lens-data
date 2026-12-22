@@ -99,3 +99,68 @@ models:
                 values: [personal, seed]
       - name: _loaded_at
         description: 개인 규칙의 적재 시각. 공용 규칙은 NULL
+
+  - name: stg_workout__sessions
+    description: >
+      운동 1건이 1행이다. 다른 기기가 기록한 같은 운동도 그대로 둔다.
+    columns:
+      - name: session_id
+        description: 기록 기기, 시작, 끝, 종목의 md5
+        data_tests: [unique, not_null]
+      - name: started_at
+        description: 시작한 시점
+        data_tests: [not_null]
+      - name: ended_at
+        description: 끝난 시점
+        data_tests: [not_null]
+      - name: workout_date
+        description: 시작한 KST 날짜. 자정을 넘긴 운동은 시작한 날에 센다
+        data_tests: [not_null]
+      - name: activity_type
+        description: Apple의 운동 종목 이름
+      - name: activity
+        description: 한글 종목. 따로 정하지 않은 종목은 모두 '기타'
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [달리기, 걷기, 자전거, 수영, 등산, 근력, 기타]
+      - name: duration_seconds
+        description: 운동 시간(초)
+        data_tests: [not_null]
+      - name: distance_m
+        description: 거리(m). 없으면 NULL
+      - name: recorder_key
+        description: 기록한 기기나 앱 이름의 해시. 중복 판정에만 쓴다
+      - name: _source
+        description: 항상 apple_health
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 수집 시각
+        data_tests: [not_null]
+
+  - name: stg_reading__books
+    description: >
+      독서 기록. 책을 한 번 읽은 것이 1행이며, 다시 읽으면 행이 따로 있다.
+    columns:
+      - name: book_id
+        description: 제목의 비교용 문자열과 시작일의 md5
+        data_tests: [unique, not_null]
+      - name: title
+        description: 책 제목. intermediate와 marts에는 없다
+        data_tests: [not_null]
+      - name: started_on
+        description: 읽기 시작한 날
+      - name: finished_on
+        description: 다 읽은 날
+      - name: is_finished
+        description: 다 읽었는지
+        data_tests: [not_null]
+      - name: pages
+        description: 쪽수. 모르면 NULL
+      - name: _source
+        description: 항상 manual
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 수집 시각
+        data_tests: [not_null]

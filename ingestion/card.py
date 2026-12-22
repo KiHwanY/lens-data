@@ -14,12 +14,13 @@ from ingestion.card_files import (
     CardTable,
     find_card_files,
     read_card_file,
-    visible_entries,
 )
 from ingestion.card_mapping import CardMapping, load_mapping
 from ingestion.card_transform import transform
 from ingestion.category_rules import RuleFile
-from ingestion.errors import DatabaseBusyError, IngestError, PartialIngestError
+from ingestion.csv_files import visible_entries
+from ingestion.errors import IngestError, PartialIngestError
+from ingestion.raw_tables import open_raw
 
 DEFAULT_RAW_DIR = warehouse.REPO_ROOT / "data" / "raw"
 DEFAULT_MAPPING_DIR = warehouse.REPO_ROOT / "ingestion" / "cards"
@@ -28,31 +29,6 @@ MAX_ERRORS_PER_FILE = 20
 KEY = ("_source_file_hash", "_source_row_number")
 # 이름을 바꾼 사본도 같은 파일이므로 비교에서 뺀다.
 _NOT_COMPARED = ("_source_file", "_loaded_at")
-
-CREATE_TABLE = """
-CREATE TABLE IF NOT EXISTS raw.card_transactions (
-    transacted_at TIMESTAMPTZ NOT NULL,
-    has_time BOOLEAN NOT NULL,
-    merchant_name VARCHAR NOT NULL,
-    record_type VARCHAR NOT NULL
-        CHECK (record_type IN ('purchase', 'cancelled_purchase', 'refund')),
-    amount_krw BIGINT,
-    cancelled_amount_krw BIGINT,
-    approval_number VARCHAR,
-    installment_months INTEGER,
-    card_label VARCHAR,
-    merchant_category VARCHAR,
-    foreign_amount DECIMAL(18, 3),
-    currency VARCHAR,
-    _source VARCHAR NOT NULL,
-    _source_file VARCHAR NOT NULL,
-    _source_file_hash VARCHAR,
-    _source_row_number BIGINT,
-    _loaded_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (_source_file_hash, _source_row_number),
-    CHECK (amount_krw IS NOT NULL OR (foreign_amount IS NOT NULL AND currency IS NOT NULL))
-)
-"""
 
 
 @dataclass(frozen=True)
@@ -103,7 +79,7 @@ def ingest_cards(raw_dir: Path, mapping_dir: Path) -> IngestResult:
     if errors:
         raise IngestError(errors)
     stored = _store(tables, frames, rules, loaded_at)
-    known = {"card", category_rules.RULES_FOLDER}
+    known = {"card", category_rules.RULES_FOLDER, "workout", "reading"}
     unknown = sum(1 for entry in visible_entries(raw_dir) if entry.name not in known)
     return replace(stored, unknown_folders=unknown)
 
@@ -135,16 +111,8 @@ def _store(
     loaded_at: datetime,
 ) -> IngestResult:
     incoming = pl.concat(frames.values())
+    con = open_raw()
     try:
-        con = warehouse.connect()
-    except ValueError as error:
-        raise IngestError(str(error)) from None
-    except (duckdb.Error, OSError):
-        raise DatabaseBusyError("DB를 열 수 없음. 다른 프로그램이 사용 중일 수 있음") from None
-    try:
-        con.execute("CREATE SCHEMA IF NOT EXISTS raw")
-        con.execute(CREATE_TABLE)
-        con.execute(category_rules.CREATE_TABLE)
         stored = con.sql("SELECT * FROM raw.card_transactions").pl()
         known = set(stored["_source_file_hash"].to_list())
         _reject_changed(tables, frames, stored)

@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -33,7 +34,7 @@ from dagster import (
 from dagster._serdes import serialize_value
 from dagster_dbt import DbtCliResource
 
-from ingestion import card, warehouse
+from ingestion import card, warehouse, workout
 from ingestion.errors import DatabaseBusyError, IngestError, PartialIngestError
 
 FIXTURES = warehouse.REPO_ROOT / "tests" / "fixtures"
@@ -65,7 +66,16 @@ def raw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(card, "DEFAULT_MAPPING_DIR", FIXTURES / "card_mappings")
     monkeypatch.setenv(warehouse.DUCKDB_PATH_ENV, str(tmp_path / "db" / "lens.duckdb"))
     monkeypatch.setenv("DBT_TARGET_PATH", str(tmp_path / "target"))
+    monkeypatch.setattr(workout, "DEFAULT_INBOX_DIR", tmp_path / "inbox")
+    (tmp_path / "inbox").mkdir()
     return folder
+
+
+def add_export(raw: Path, name: str = "export.zip") -> Path:
+    path = raw.parent / "inbox" / name
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.write(FIXTURES / "health" / "export.xml", "apple_health_export/export.xml")
+    return path
 
 
 @pytest.fixture
@@ -74,8 +84,8 @@ def instance() -> Iterator[DagsterInstance]:
         yield ephemeral
 
 
-def refresh(lens: Any, instance: DagsterInstance) -> Any:
-    job = lens.definitions.defs.resolve_job_def("card_refresh")
+def refresh(lens: Any, instance: DagsterInstance, source: str = "card") -> Any:
+    job = lens.definitions.defs.resolve_job_def(f"{source}_refresh")
     return job.execute_in_process(instance=instance, raise_on_error=False)
 
 
@@ -108,9 +118,9 @@ def test_job_builds_everything_and_is_idempotent(
 ) -> None:
     first = refresh(lens, instance)
     assert first.success
-    assert len(first.get_asset_materialization_events()) == 9
+    assert len(first.get_asset_materialization_events()) == 14
     checks = first.get_asset_check_evaluations()
-    assert len(checks) == 56
+    assert len(checks) == 97
     assert all(check.passed for check in checks)
     assert query(TOTALS) == [(32, 17, 550_900)]
     text = stored(instance, first.run_id)
@@ -304,7 +314,7 @@ def test_locked_database_is_recoverable(
 
     monkeypatch.setattr(warehouse, "connect", refuse)
     with pytest.raises(Failure) as caught:
-        lens.assets._ingest()
+        lens.assets._guarded(lambda: card.ingest_cards(raw, FIXTURES / "card_mappings"))
     assert caught.value.allow_retries is not False
 
 
@@ -474,7 +484,7 @@ def test_vanishing_file_is_checked_again_without_its_name(
     def vanish(*_: Path) -> None:
         raise FileNotFoundError(2, "No such file", "비밀가게.csv")
 
-    monkeypatch.setattr(lens.automation, "fingerprint", vanish)
+    monkeypatch.setattr(lens.automation, "card_fingerprint", vanish)
     result, cursor = evaluate(lens, "{}")
     assert isinstance(result, SkipReason)
     assert "다음에 다시 확인" in str(result.skip_message)
@@ -515,7 +525,9 @@ def test_notification_is_fixed_text_and_never_raises(
             raise error
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert lens.alerts.show_notification() == (type(error).__name__ if error else None)
+    assert lens.alerts.show_notification("card_refresh") == (
+        type(error).__name__ if error else None
+    )
     [(command, options)] = calls
     assert command == (
         "/usr/bin/osascript",
@@ -527,12 +539,23 @@ def test_notification_is_fixed_text_and_never_raises(
     assert "shell" not in options
 
 
+@pytest.mark.parametrize(
+    ("source", "word"), [("card", "카드"), ("workout", "운동"), ("reading", "독서")]
+)
 def test_failed_run_notifies(
-    lens: Any, raw: Path, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    word: str,
 ) -> None:
     (raw / "card/fake_a/2026-03.csv").write_text("비밀가게\n", encoding="utf-8")
-    result = refresh(lens, instance)
-    calls: list[object] = []
+    (raw / "reading/비밀제목.csv").touch()
+    (raw.parent / "inbox" / "김가짜.zip").write_text("7777777", encoding="utf-8")
+    result = refresh(lens, instance, source)
+    assert not result.success
+    calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(subprocess, "run", lambda command, **_: calls.append(command))
     lens.alerts.notify_on_failure(
         build_run_status_sensor_context(
@@ -542,14 +565,138 @@ def test_failed_run_notifies(
             dagster_event=result.get_run_failure_event(),
         ).for_run_failure()
     )
-    assert calls == [lens.alerts.COMMAND]
+    [(_, _, script)] = calls
+    assert script == (
+        f'display notification "{word} 데이터 갱신에 실패했습니다. '
+        'Dagster에서 원인을 확인하세요." with title "Lens"'
+    )
+    text = stored(instance, result.run_id)
+    assert not [value for value in (*SECRETS, "비밀제목", "김가짜") if value in text]
 
 
-def test_only_this_job_is_watched_and_runs_in_one_process(lens: Any) -> None:
+def test_every_job_is_watched_and_runs_in_one_process(lens: Any) -> None:
     repository = lens.definitions.defs.get_repository_def()
+    jobs = {"card_refresh", "workout_refresh", "reading_refresh"}
     # 대상 잡을 지정하지 않으면 다른 잡의 실패에도 알린다.
-    assert lens.alerts.notify_on_failure._monitored_jobs == [lens.automation.card_refresh]
-    assert repository.get_job("card_refresh").executor_def is in_process_executor
+    assert {job.name for job in lens.alerts.notify_on_failure._monitored_jobs} == jobs
+    assert set(lens.alerts._SCRIPTS) == jobs
+    for name in jobs:
+        assert repository.get_job(name).executor_def is in_process_executor
+
+
+def test_other_sources_run_when_one_is_broken(
+    lens: Any, raw: Path, instance: DagsterInstance
+) -> None:
+    export = add_export(raw)
+    good = refresh(lens, instance, "workout")
+    assert good.success
+    assert len(good.get_asset_materialization_events()) == 13
+    assert len(good.get_asset_check_evaluations()) == 97
+    [event] = good.asset_materializations_for_node("raw__workout_sessions")
+    assert {name: item.value for name, item in event.metadata.items()} == {
+        "rows": 6,
+        "with_distance": 5,
+        "saved": 1,
+        "removed": 0,
+        "inbox_files": 1,
+    }
+    totals = "SELECT sum(duration_seconds), sum(distance_m) FROM marts.fct_workout_daily"
+    assert query(totals) == [(16_050, 40_825)]
+
+    export.write_text("깨진 파일", encoding="utf-8")
+    broken = refresh(lens, instance, "workout")
+    assert not broken.success
+    assert count(instance, broken.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == 0
+    assert count(instance, broken.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 0
+    assert refresh(lens, instance, "card").success
+    assert query(totals) == [(16_050, 40_825)]
+    text = stored(instance, good.run_id) + stored(instance, broken.run_id)
+    assert "zip 파일이 아니거나 손상됨" in text
+    for value in ("1900-01-02", "가짜혈액형", "7777777", "김가짜", "Apple Watch", "가짜러닝앱"):
+        assert value not in text
+
+
+def test_reading_job_keeps_titles_out_of_dagster(
+    lens: Any, raw: Path, instance: DagsterInstance
+) -> None:
+    result = refresh(lens, instance, "reading")
+    assert result.success
+    assert query(
+        "SELECT sum(books_finished), sum(pages_finished) FROM marts.fct_reading_daily"
+    ) == [(3, 640)]
+    text = stored(instance, result.run_id)
+    assert "fct_reading_daily" in text
+    assert "가짜 소설" not in text
+
+
+def sense(lens: Any, name: str, cursor: str | None) -> tuple[object, str | None]:
+    context = build_sensor_context(cursor=cursor)
+    result = getattr(lens.automation, name)(context)
+    return result, context.cursor
+
+
+def test_export_sensor_ignores_an_emptied_inbox(lens: Any, raw: Path) -> None:
+    name = "health_export_added"
+    result, cursor = sense(lens, name, None)
+    assert isinstance(result, SkipReason)
+    assert result.skip_message == "건강 데이터 내보내기 없음"
+    first = add_export(raw)
+    _, cursor = sense(lens, name, cursor)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, RunRequest)
+    # 둘 이상이면 수집이 실패한다. 하나를 지웠을 때 다시 실행돼야 한다.
+    second = add_export(raw, "second.zip")
+    _, cursor = sense(lens, name, cursor)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, RunRequest)
+    second.unlink()
+    _, cursor = sense(lens, name, cursor)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, RunRequest)
+    first.unlink()
+    for _ in range(3):
+        result, cursor = sense(lens, name, cursor)
+        assert isinstance(result, SkipReason)
+
+
+def test_reading_sensor_runs_once_after_the_file_is_deleted(lens: Any, raw: Path) -> None:
+    name = "reading_files_changed"
+    books = raw / "reading/books.csv"
+    content = books.read_bytes()
+    books.unlink()
+    for _ in range(3):
+        result, cursor = sense(lens, name, None)
+        assert isinstance(result, SkipReason)
+        assert result.skip_message == "독서 기록 없음"
+    books.write_bytes(content)
+    _, cursor = sense(lens, name, cursor)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, RunRequest)
+    books.unlink()
+    _, cursor = sense(lens, name, cursor)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, RunRequest)
+    result, cursor = sense(lens, name, cursor)
+    assert isinstance(result, SkipReason)
+
+
+def test_new_schedules_skip_only_without_input(lens: Any, raw: Path) -> None:
+    def weekly(source: str) -> object:
+        schedule = getattr(lens.automation, f"weekly_{source}_refresh")
+        assert schedule.cron_schedule == "0 8 * * 1"
+        assert schedule.execution_timezone == "Asia/Seoul"
+        return schedule(build_schedule_context())
+
+    assert isinstance(weekly("workout"), SkipReason)
+    export = add_export(raw)
+    assert isinstance(weekly("workout"), RunRequest)
+    workout.ingest_workouts(raw, raw.parent / "inbox")
+    export.unlink()
+    assert isinstance(weekly("workout"), RunRequest)
+
+    assert isinstance(weekly("reading"), RunRequest)
+    (raw / "reading/books.csv").unlink()
+    assert isinstance(weekly("reading"), SkipReason)
 
 
 def test_instance_settings_are_private_and_serial(tmp_path: Path) -> None:

@@ -4,8 +4,10 @@
 """
 
 import os
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -85,6 +87,36 @@ def load_idempotent(
     if row is None:
         raise LoadError(f"{schema}.{table} 적재 결과를 확인할 수 없음")
     return int(row[0])
+
+
+def sync_table(
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    rows: Sequence[tuple[object, ...]],
+    loaded_at: datetime,
+) -> bool:
+    """표를 ``rows`` 와 같게 맞추고, 바꿨는지 돌려준다. 내용이 같으면 적재 시각도 그대로다.
+
+    ``rows`` 의 값은 표의 컬럼 순서이고 마지막 ``_loaded_at`` 은 뺀다. 오류에는 값이 들어갈 수
+    있으므로 호출하는 쪽이 ``duckdb.Error`` 의 종류만 알린다.
+    """
+    stored = con.execute(f"SELECT * EXCLUDE (_loaded_at) FROM {table}").fetchall()
+    if Counter(stored) == Counter(rows):
+        return False
+    con.execute("BEGIN")
+    try:
+        con.execute(f"DELETE FROM {table}")
+        if rows:
+            values = ", ".join("?" * (len(rows[0]) + 1))
+            con.executemany(
+                f"INSERT INTO {table} VALUES ({values})", [(*row, loaded_at) for row in rows]
+            )
+        con.execute("COMMIT")
+    except duckdb.Error:
+        with suppress(duckdb.Error):
+            con.execute("ROLLBACK")
+        raise
+    return True
 
 
 def _quote(identifier: str) -> str:

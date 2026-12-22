@@ -179,6 +179,12 @@ uv run dbt build --project-dir transform --profiles-dir transform
 - 실행 위치를 바꿔야 하면 `LENS_DUCKDB_PATH` 에 절대 경로를 준다. Dagster는 dbt를 `transform/` 에서 실행하므로 `orchestration/assets.py` 가 이 방법을 쓴다.
 - `dagster` 명령은 셸 환경변수보다 `.env` 를 우선한다(실행해 확인). ingestion과 dbt는 반대다.
 
+### Apple 건강 XML: 표준 라이브러리 (4단계)
+
+- `xml.parsers.expat` 으로 흘려 읽는다. `lxml` 같은 새 의존성은 두지 않는다. 필요한 것은 태그 몇 개의 속성뿐이다.
+- 가짜로 만든 1GB XML을 8초에, 최대 메모리 26MB로 읽었다 **[확인: 실행]**. Expat 버전은 2.11.0이다.
+- `DOCTYPE` 은 해석하지 않고 잘라내므로 엔티티 공격이 생길 수 없다.
+
 ## 7. 구현 단계 검증 항목
 
 실제 설치로만 확인된다. V1~V7은 2026-12-22 0단계 구현에서 확인했다.

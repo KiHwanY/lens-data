@@ -2,7 +2,7 @@ version: 2
 
 sources:
   - name: raw
-    description: ingestion이 적재한 원본. 거래에는 파일 사이의 중복이 남아 있다.
+    description: ingestion이 적재한 원본. 카드 거래에는 파일 사이의 중복이 남아 있다.
     schema: raw
     tables:
       - name: card_transactions
@@ -59,5 +59,49 @@ sources:
             description: 규칙 파일 바이트의 SHA-256
           - name: _source_row_number
             description: 규칙 파일의 실제 줄 번호
+          - name: _loaded_at
+            description: 이 내용을 처음 적재한 시각
+      - name: workout_sessions
+        description: Apple 건강의 마지막 내보내기에 있는 운동. 심박, 경로, 칼로리는 적재하지 않는다. 수집하지 않으면 비어 있다.
+        columns:
+          - name: activity_type
+            description: Apple의 운동 종목 이름 (HKWorkoutActivityType 뒤의 부분)
+          - name: started_at
+            description: 시작한 시점
+          - name: ended_at
+            description: 끝난 시점
+          - name: duration_seconds
+            description: 운동 시간(초). 파일의 duration이며, 없으면 끝에서 시작을 뺀 값
+          - name: distance_m
+            description: 거리(m). 기록이 없거나 0이면 NULL
+          - name: recorder_key
+            description: 기록한 기기나 앱 이름의 해시. 이름은 적재하지 않는다
+          - name: _source
+            description: 항상 apple_health
+          - name: _source_file
+            description: 운동만 뽑아 둔 보관 파일의 이름
+          - name: _source_file_hash
+            description: 보관 파일 바이트의 SHA-256
+          - name: _loaded_at
+            description: 이 내용을 처음 적재한 시각
+      - name: reading_books
+        description: 손으로 적는 독서 기록의 사본. 파일의 1줄이 1행이다. 파일이 없으면 비어 있다.
+        columns:
+          - name: title
+            description: 책 제목. 관심사가 드러나는 값이다
+          - name: started_on
+            description: 읽기 시작한 날
+          - name: finished_on
+            description: 다 읽은 날. 읽는 중이면 NULL
+          - name: pages
+            description: 쪽수. 모르면 NULL
+          - name: _source
+            description: 항상 manual
+          - name: _source_file
+            description: 원본 파일 이름
+          - name: _source_file_hash
+            description: 원본 파일 바이트의 SHA-256
+          - name: _source_row_number
+            description: 원본 파일의 실제 줄 번호
           - name: _loaded_at
             description: 이 내용을 처음 적재한 시각

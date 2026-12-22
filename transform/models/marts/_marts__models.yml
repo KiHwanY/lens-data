@@ -62,3 +62,59 @@ models:
       - name: _loaded_at
         description: 포함된 거래의 가장 늦은 수집 시각
         data_tests: [not_null]
+
+  - name: fct_workout_daily
+    description: >
+      날짜별 종목별 운동량. 중복 기록은 합계에서 뺀다. 운동이 없는 날은 행이 없다.
+    data_tests:
+      - unique:
+          name: unique_fct_workout_daily_key
+          arguments:
+            column_name: "(workout_date || '|' || _source || '|' || activity)"
+    columns:
+      - name: workout_date
+        description: 시작한 KST 날짜
+        data_tests: [not_null]
+      - name: _source
+        description: 항상 apple_health
+        data_tests: [not_null]
+      - name: activity
+        description: 한글 종목
+        data_tests: [not_null]
+      - name: session_count
+        description: 운동 횟수
+        data_tests: [not_null]
+      - name: duration_seconds
+        description: 운동 시간의 합(초)
+        data_tests: [not_null]
+      - name: distance_m
+        description: 거리를 아는 운동의 거리 합(m). 모두 모르면 NULL
+      - name: duplicate_count
+        description: 중복으로 보고 합계에서 뺀 기록 수
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 포함된 운동의 가장 늦은 수집 시각
+        data_tests: [not_null]
+
+  - name: fct_reading_daily
+    description: >
+      책을 다 읽은 날별 권수와 쪽수. 다 읽은 책이 없는 날은 행이 없다. 제목은 없다.
+    columns:
+      - name: finished_date
+        description: 책을 다 읽은 날
+        data_tests: [unique, not_null]
+      - name: books_finished
+        description: 다 읽은 책 수. 다시 읽은 것도 센다
+        data_tests: [not_null]
+      - name: pages_finished
+        description: 쪽수를 아는 책의 쪽수 합
+        data_tests: [not_null]
+      - name: pages_unknown_count
+        description: 쪽수를 몰라 합에서 빠진 책 수
+        data_tests: [not_null]
+      - name: _source
+        description: 항상 manual
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 포함된 기록의 가장 늦은 수집 시각
+        data_tests: [not_null]

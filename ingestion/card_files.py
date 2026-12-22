@@ -3,22 +3,19 @@
 원본은 읽기만 한다. 규칙에 맞지 않는 이름과 파일에서 읽은 헤더는 오류에 싣지 않는다.
 """
 
-import csv
 import hashlib
-import io
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ingestion.card_mapping import CardMapping, normalize
+from ingestion.card_mapping import CardMapping
+from ingestion.csv_files import EXCEL_MESSAGE, decode_text, read_records, visible_entries
 from ingestion.errors import IngestError
 
 _SOURCE_NAME = re.compile(r"[a-z0-9_]+")
 _FILE_NAME = re.compile(r"[0-9]{4}-[0-9]{2}(_[0-9]{4}-[0-9]{2})?(_[0-9]{1,2})?\.csv")
 _EXCEL_SUFFIXES = {".xls", ".xlsx"}
-_EXCEL_SIGNATURES = (b"PK\x03\x04", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
-_EXCEL_MESSAGE = "엑셀 파일은 지원하지 않음. CSV로 저장해서 넣어야 함"
 
 
 @dataclass(frozen=True)
@@ -68,20 +65,11 @@ def _collect(folder: Path, files: list[CardFile], errors: list[str]) -> None:
         if not path.is_file():
             errors.append(f"{where}: 파일이 아님. 하위 폴더는 쓰지 않음")
         elif path.suffix.lower() in _EXCEL_SUFFIXES:
-            errors.append(f"{where}: {_EXCEL_MESSAGE}")
+            errors.append(f"{where}: {EXCEL_MESSAGE}")
         elif not _FILE_NAME.fullmatch(path.name):
             errors.append(f"{where}: 파일 이름이 2026-01.csv 형식이 아님")
         else:
             files.append(CardFile(folder.name, path))
-
-
-def visible_entries(folder: Path) -> list[Path]:
-    if not folder.is_dir():
-        return []
-    try:
-        return sorted(entry for entry in folder.iterdir() if not entry.name.startswith("."))
-    except OSError:
-        raise IngestError("원본 폴더를 읽을 수 없음") from None
 
 
 def read_card_file(file: CardFile, mapping: CardMapping) -> CardTable:
@@ -136,27 +124,3 @@ def _is_skipped(cells: list[str], index: dict[str, int], mapping: CardMapping) -
         index[column] < len(cells) and cells[index[column]] in values
         for column, values in mapping.skip_rows
     )
-
-
-def decode_text(label: str, content: bytes) -> str:
-    if not content.strip():
-        raise IngestError(f"{label}: 빈 파일")
-    if content.startswith(_EXCEL_SIGNATURES):
-        raise IngestError(f"{label}: {_EXCEL_MESSAGE}")
-    for encoding in ("utf-8-sig", "cp949"):
-        try:
-            return content.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    raise IngestError(f"{label}: 글자를 읽을 수 없음. UTF-8 또는 CP949로 저장해야 함")
-
-
-def read_records(label: str, text: str) -> list[tuple[int, list[str]]]:
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-    records: list[tuple[int, list[str]]] = []
-    try:
-        for cells in reader:
-            records.append((reader.line_num, [normalize(cell) for cell in cells]))
-    except csv.Error:
-        raise IngestError(f"{label}: {reader.line_num}행 - CSV 형식이 잘못됨") from None
-    return records

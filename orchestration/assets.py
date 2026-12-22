@@ -5,7 +5,7 @@ Dagster는 예외 메시지와 메타데이터를 저장한다. 값이 들어갈
 
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -17,11 +17,12 @@ from dagster import (
     Failure,
     MaterializeResult,
     RetryPolicy,
+    asset,
     multi_asset,
 )
 from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
 
-from ingestion import card, warehouse
+from ingestion import card, reading, warehouse, workout
 from ingestion.errors import (
     DatabaseBusyError,
     IngestError,
@@ -31,6 +32,10 @@ from ingestion.errors import (
 
 TRANSACTIONS = AssetKey(["raw", "card_transactions"])
 CATEGORY_RULES = AssetKey(["raw", "card_category_rules"])
+WORKOUTS = AssetKey(["raw", "workout_sessions"])
+BOOKS = AssetKey(["raw", "reading_books"])
+# 다시 실행하면 해결되는 실패만 재시도한다. 나머지는 _guarded가 재시도를 끈다.
+RETRY = RetryPolicy(max_retries=3, delay=60)
 
 
 @contextmanager
@@ -68,10 +73,10 @@ DBT_PROJECT = _load_project()
         AssetSpec(TRANSACTIONS, description="카드사 공통 거래 표", group_name="raw"),
         AssetSpec(CATEGORY_RULES, description="개인 분류 규칙", group_name="raw"),
     ],
-    retry_policy=RetryPolicy(max_retries=3, delay=60),
+    retry_policy=RETRY,
 )
 def ingest_card() -> Iterator[MaterializeResult[None]]:
-    result = _ingest()
+    result = _guarded(lambda: card.ingest_cards(card.DEFAULT_RAW_DIR, card.DEFAULT_MAPPING_DIR))
     yield MaterializeResult(
         asset_key=TRANSACTIONS,
         metadata={
@@ -86,12 +91,45 @@ def ingest_card() -> Iterator[MaterializeResult[None]]:
     yield MaterializeResult(asset_key=CATEGORY_RULES, metadata={"rules": result.rules or 0})
 
 
-def _ingest() -> card.IngestResult:
+@asset(
+    key=WORKOUTS,
+    description="Apple 건강에서 뽑은 운동",
+    group_name="raw",
+    retry_policy=RETRY,
+)
+def ingest_workout() -> MaterializeResult[None]:
+    result = _guarded(
+        lambda: workout.ingest_workouts(card.DEFAULT_RAW_DIR, workout.DEFAULT_INBOX_DIR)
+    )
+    return MaterializeResult(
+        metadata={
+            "rows": result.rows,
+            "with_distance": result.with_distance,
+            "saved": int(result.saved),
+            "removed": result.removed,
+            "inbox_files": result.inbox_files,
+        }
+    )
+
+
+@asset(
+    key=BOOKS,
+    description="손으로 적는 독서 기록",
+    group_name="raw",
+    retry_policy=RETRY,
+)
+def ingest_reading() -> MaterializeResult[None]:
+    result = _guarded(lambda: reading.ingest_reading(card.DEFAULT_RAW_DIR))
+    return MaterializeResult(
+        metadata={"rows": result.rows, "unread_columns": result.unread_columns}
+    )
+
+
+def _guarded[T](ingest: Callable[[], T]) -> T:
     """수집하고, 실패는 저장해도 되는 메시지만 담아 알린다."""
     try:
-        return card.ingest_cards(card.DEFAULT_RAW_DIR, card.DEFAULT_MAPPING_DIR)
+        return ingest()
     except (DatabaseBusyError, PartialIngestError) as error:
-        # 다시 실행하면 해결되는 실패만 재시도한다.
         raise Failure("\n".join(error.messages)) from None
     except IngestError as error:
         raise Failure("\n".join(error.messages), allow_retries=False) from None

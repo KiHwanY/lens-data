@@ -44,3 +44,31 @@ models:
       - name: _loaded_at
         description: 거래의 수집 시각
         data_tests: [not_null]
+
+  - name: int_workout__sessions
+    description: >
+      중복 표시가 붙은 운동. 운동 1건이 1행이며 행을 거르지 않는다. 다른 기기가 같은 종목을 절반 이상 겹친 시간에 기록했으면 하나만 남기고 is_duplicate로 표시한다.
+    columns:
+      - name: session_id
+        description: staging의 운동 식별자
+        data_tests: [unique, not_null]
+      - name: workout_date
+        description: 시작한 KST 날짜
+        data_tests: [not_null]
+      - name: activity
+        description: 한글 종목
+        data_tests: [not_null]
+      - name: duration_seconds
+        description: 운동 시간(초)
+        data_tests: [not_null]
+      - name: distance_m
+        description: 거리(m). 없으면 NULL
+      - name: is_duplicate
+        description: 다른 기기의 더 나은 기록이 있어 합계에서 빼는지
+        data_tests: [not_null]
+      - name: _source
+        description: 항상 apple_health
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 수집 시각
+        data_tests: [not_null]

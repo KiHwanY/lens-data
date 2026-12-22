@@ -10,7 +10,7 @@
 | 1 | 첫 파이프라인(지출) | 완료 | [stage-1](docs/stages/stage-1.md) | [보고서](docs/qa/stage-1-report.md) |
 | 2 | dbt 본격화(카테고리) | 완료 | [stage-2](docs/stages/stage-2.md) | [보고서](docs/qa/stage-2-report.md) |
 | 3 | 오케스트레이션 | 완료 | [stage-3](docs/stages/stage-3.md) | [보고서](docs/qa/stage-3-report.md) |
-| 4 | 소스 확장 | 예정 | - | - |
+| 4 | 소스 확장 | 4a(운동, 독서) 완료, 4b(날씨, 환율) 보류 | [stage-4](docs/stages/stage-4.md) | [4a 보고서](docs/qa/stage-4a-report.md) |
 | 5 | 리포트 | 예정 | - | - |
 | 6 | 품질·운영 | 예정 | - | - |
 
@@ -36,7 +36,7 @@ uv run python -m ingestion card
 uv run dbt build --project-dir transform --profiles-dir transform
 ```
 
-결과는 `data/warehouse/lens.duckdb` 의 `marts.fct_card_spending_monthly`(월별)와 `marts.fct_card_spending_by_category_monthly`(월별 카테고리별)에 있습니다. `dbt build` 가 오류 없이 끝났을 때만 결과를 믿습니다. 매핑을 고쳤다면 이 DB 파일을 지우고 다시 실행합니다. 원본은 `data/raw/` 에 그대로 있어 같은 결과를 다시 만들 수 있습니다.
+결과는 `data/warehouse/lens.duckdb` 의 `marts.fct_card_spending_monthly`(월별)와 `marts.fct_card_spending_by_category_monthly`(월별 카테고리별)에 있습니다. `dbt build` 가 오류 없이 끝났을 때만 결과를 믿습니다. 매핑을 고쳤다면 이 DB 파일을 지우고 다시 실행합니다. 원본은 `data/raw/` 에 그대로 있어 같은 결과를 다시 만들 수 있습니다. 새 버전의 코드를 받은 뒤에는 `dbt build` 보다 수집 명령을 먼저 실행합니다. 수집할 때 새 표가 만들어집니다.
 
 ### 카테고리 분류하기
 
@@ -64,9 +64,65 @@ industry,서점,교육
 - 규칙을 고친 뒤에는 위의 두 명령(수집, `dbt build`)을 모두 다시 실행합니다. 지난달 분류도 새 규칙으로 바뀝니다.
 - 가맹점명은 소비 습관이 드러나므로 이 파일은 git에 올라가지 않습니다. **백업은 직접 해야 합니다.**
 
+### 운동 기록 넣기 (Apple 건강)
+
+**아직 실제 내보내기 파일로 확인하지 않았습니다.** Apple이 파일 형식을 공개하지 않아 공개된 글을 보고 만들었습니다. 운동을 찾지 못하거나 시각, 단위를 읽지 못하면 아무것도 바꾸지 않고 실패합니다. 하지만 거리 항목의 이름이 다르면 실패하지 않고 거리만 비고, 운동 시간이 적혀 있지 않으면 시작과 끝의 차이를 씁니다. 처음 넣을 때는 화면에 나오는 "거리가 있는 운동" 수와 운동 몇 건의 값을 건강 앱과 비교합니다. 넣기 전에 [4단계 설계](docs/stages/stage-4.md)의 "형식을 미리 확인하는 방법"으로 확인할 수 있습니다.
+
+내보낸 zip에는 심박, 수면, 생년월일, 이동 경로까지 건강 기록 전체가 들어 있습니다. 프로그램은 운동의 종목, 시각, 시간, 거리만 뽑고 나머지는 저장하지 않습니다. zip은 저장소나 AI 도구에 올리지 않습니다.
+
+1. 아이폰의 건강 앱에서 오른쪽 위 프로필 → **모든 건강 데이터 내보내기**를 누릅니다.
+2. AirDrop으로 Mac에 보냅니다. 메일이나 메신저, 클라우드는 쓰지 않습니다.
+3. 임시 보관함을 만들고 zip **하나만** 그대로 옮깁니다. 압축은 풀지 않습니다.
+
+```bash
+mkdir -p data/inbox/health
+```
+
+4. 운동을 뽑은 뒤 위의 `dbt build` 를 실행합니다.
+
+```bash
+uv run python -m ingestion workout
+```
+
+5. "zip을 지워도 됩니다"가 나오면 zip을 지우고 **휴지통도 비웁니다.** 다운로드 폴더의 사본도 지웁니다.
+
+뽑은 운동은 `data/raw/workout/` 에 남아 zip 없이도 DB를 다시 만들 수 있습니다. 새로 내보내면 이전 운동까지 모두 들어 있으므로, 앱에서 고치거나 지운 운동도 그대로 반영됩니다. 매주 내보낼 필요는 없습니다. 결과는 `marts.fct_workout_daily` 에 있습니다. 다른 앱이 같은 운동을 함께 기록했으면 하나만 세고, 뺀 건수는 `duplicate_count` 에 보입니다.
+
+### 독서 기록 적기
+
+빈 양식을 복사해 책 한 권을 한 줄로 적습니다.
+
+```bash
+mkdir -p data/raw/reading && cp -n ingestion/templates/books.csv data/raw/reading/books.csv
+```
+
+```csv
+제목,시작일,완독일,쪽수
+가짜 소설,2026-01-02,2026-01-10,320
+상상 과학책,2026-02-01,,
+```
+
+- 꼭 적어야 하는 것은 제목뿐입니다. 책을 시작할 때 한 줄을 더하고, 다 읽으면 완독일을 채웁니다. 다시 읽은 책은 시작일을 다르게 해 한 줄 더 적습니다.
+- 쉼표의 수는 줄마다 같아야 합니다. 쉼표가 든 제목은 큰따옴표로 감쌉니다.
+- 줄을 고치거나 지우면 결과도 바뀝니다. **이 파일이 유일한 원본이고 git에 올라가지 않으므로 백업은 직접 해야 합니다.**
+
+```bash
+uv run python -m ingestion reading
+```
+
+그다음 위의 `dbt build` 를 실행합니다. 결과는 `marts.fct_reading_daily`(다 읽은 날별 권수와 쪽수)에 있고, 책 제목은 들어가지 않습니다.
+
 ### 자동으로 실행하기
 
-Dagster를 켜 두면 카드 파일이나 분류 규칙이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 위의 두 명령과 같은 일을 합니다.
+Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 수집과 `dbt build` 를 대신 실행합니다.
+
+| 잡 | 지켜보는 곳 |
+| --- | --- |
+| `card_refresh` | `data/raw/card/`, 분류 규칙, 카드사 매핑 |
+| `workout_refresh` | `data/inbox/health/`. zip을 지우는 것은 변경으로 보지 않습니다 |
+| `reading_refresh` | `data/raw/reading/`. 파일을 지우면 독서 결과도 비웁니다 |
+
+한 소스가 실패해도 다른 소스의 잡은 실행됩니다.
 
 처음 한 번만 설정합니다.
 
@@ -89,21 +145,22 @@ uv run dagster dev
 ```
 
 - 처음 켤 때는 1분쯤 다른 터미널에서 `dagster` 명령을 실행하지 않습니다. 기록 저장소를 만드는 중에 함께 열면 저장소가 망가질 수 있습니다.
-- **켜면 바로 수집이 시작됩니다.** `data/raw/card/` 에 파일이 있으면 1~2분 안에 처음 한 번 실행합니다.
+- **켜면 바로 수집이 시작됩니다.** 넣어 둔 파일이 있는 소스마다 1~2분 안에 처음 한 번 실행합니다.
 - 파일을 넣으면 복사가 끝난 것을 확인하고 1~2분 뒤 한 번 실행합니다.
 - 월요일 08:00에 꺼져 있었다면 다시 켰을 때 한 번 실행합니다.
 - 꺼져 있는 동안에는 자동 실행도 알림도 없습니다.
 - 카드사 매핑(`ingestion/cards/`)을 추가하거나 고쳐도 자동으로 실행합니다. 이미 수집한 파일의 매핑을 고쳤다면 DB를 지우라는 오류로 실패합니다. 이때는 DB를 지운 뒤 Jobs의 `card_refresh` 를 한 번 실행합니다.
 - 시드, 모델, 파이썬 코드를 고쳤다면 Dagster를 껐다 켠 뒤 Jobs의 `card_refresh` 를 한 번 실행합니다.
-- 큰 파일은 다른 곳에 받은 뒤 `data/raw/` 로 옮깁니다. 주간 실행과 수동 실행은 복사가 끝나기를 기다리지 않습니다.
+- 큰 파일은 다른 곳에 받은 뒤 `data/raw/` 나 `data/inbox/health/` 로 옮깁니다. 주간 실행과 수동 실행은 복사가 끝나기를 기다리지 않습니다.
 
-실패하면 Mac에 "카드 데이터 갱신에 실패했습니다" 알림이 뜹니다. 화면의 Runs에서 실패한 실행을 열어 원인을 봅니다.
+실패하면 Mac에 "카드(또는 운동, 독서) 데이터 갱신에 실패했습니다" 알림이 뜹니다. 화면의 Runs에서 실패한 실행을 열어 원인을 봅니다.
 
 | 원인 | 할 일 |
 | --- | --- |
 | 파일, 폴더, 매핑, 분류 규칙 오류 | 고치면 1~2분 뒤 자동으로 다시 실행됩니다 |
-| `DB를 열 수 없음` | 1분 간격으로 3번 더 시도한 뒤의 실패입니다. DB를 연 프로그램을 닫고 Jobs의 `card_refresh` 를 다시 실행합니다 |
-| `dbt build 실패` | 실패한 check를 봅니다. 고친 뒤 `card_refresh` 를 다시 실행합니다 |
+| `DB를 열 수 없음` | 1분 간격으로 3번 더 시도한 뒤의 실패입니다. DB를 연 프로그램을 닫고 Jobs에서 실패한 잡을 다시 실행합니다 |
+| 독서 파일을 지운 직후의 실패 | 자동으로 다시 실행되지 않습니다. Jobs의 `reading_refresh` 를 실행합니다 |
+| `dbt build 실패` | 실패한 check를 봅니다. 고친 뒤 실패한 잡을 다시 실행합니다 |
 
 알림은 macOS의 "스크립트 편집기" 이름으로 처리됩니다. 알림을 누르면 스크립트 편집기가 열리는데, 원인은 거기에 없으니 닫고 Dagster 화면을 봅니다.
 
@@ -113,7 +170,7 @@ uv run dagster dev
 uv run dagster job execute -m orchestration.definitions -j card_refresh
 ```
 
-실행 기록은 `data/dagster/` 에 있습니다. 가맹점명과 금액은 없지만 카드사, 파일 이름, 폴더 경로가 있으므로 공유하지 않습니다. 실패했을 때의 터미널 출력과 `transform/target/` 의 `dbt.log` 에는 가맹점명이나 금액이 섞일 수 있으니 공유하거나 AI 도구에 붙여 넣지 않습니다. 실행할 때마다 `transform/target/` 에 폴더가 하나씩 쌓입니다. Dagster를 끈 뒤 아래로 비웁니다.
+실행 기록은 `data/dagster/` 에 있습니다. 가맹점명, 금액, 책 제목, 운동 기록은 없지만 카드사, 파일 이름, 폴더 경로가 있으므로 공유하지 않습니다. 실패했을 때의 터미널 출력과 `transform/target/` 의 `dbt.log` 에는 가맹점명, 금액, 책 제목이 섞일 수 있으니 공유하거나 AI 도구에 붙여 넣지 않습니다. 실행할 때마다 `transform/target/` 에 폴더가 하나씩 쌓입니다. Dagster를 끈 뒤 아래로 비웁니다.
 
 ```bash
 uv run dbt clean --project-dir transform --profiles-dir transform
@@ -141,6 +198,14 @@ mkdir -p data/raw/card && cp -Rn tests/fixtures/sample/card/sample_card data/raw
 
 기대 결과는 2026년 10월 1,800,350원, 11월 1,150,050원, 12월 289,000원(원화 금액이 없는 해외 거래 1건 제외)입니다. 업종이 `해외` 인 거래 2건은 규칙이 없어 `미분류` 경고가 나옵니다.
 
+운동과 독서는 아래로 넣습니다.
+
+```bash
+mkdir -p data/inbox/health data/raw/reading && uv run python -m zipfile -c data/inbox/health/export.zip tests/fixtures/health/export.xml && cp -n tests/fixtures/raw/reading/books.csv data/raw/reading/books.csv
+```
+
+기대 결과는 운동 5회 16,050초(중복 1건 제외), 다 읽은 책 3권 640쪽입니다. **실제 기록을 넣기 전에** `data/inbox/health/export.zip`, `data/raw/workout/`, `data/raw/reading/books.csv` 도 지웁니다.
+
 **실제 카드를 넣기 전에** `data/raw/card/sample_card/` 와 `data/warehouse/lens.duckdb` 를 지웁니다. 남겨 두면 가짜 지출이 실제 지출과 함께 집계됩니다.
 
 ### 테스트
@@ -160,10 +225,12 @@ uv run pytest
 | [docs/stages/stage-1.md](docs/stages/stage-1.md) | 1단계 설계: 카드 CSV에서 월별 지출까지 |
 | [docs/stages/stage-2.md](docs/stages/stage-2.md) | 2단계 설계: 카테고리 분류와 월별 집계 |
 | [docs/stages/stage-3.md](docs/stages/stage-3.md) | 3단계 설계: 파일 감지, 주간 실행, 실패 알림 |
+| [docs/stages/stage-4.md](docs/stages/stage-4.md) | 4단계 설계: 운동, 독서, 날씨, 환율 |
 | [docs/qa/stage-0-report.md](docs/qa/stage-0-report.md) | 0단계 완료 기준 검증 결과 |
 | [docs/qa/stage-1-report.md](docs/qa/stage-1-report.md) | 1단계 완료 기준 검증 결과 |
 | [docs/qa/stage-2-report.md](docs/qa/stage-2-report.md) | 2단계 완료 기준 검증 결과 |
 | [docs/qa/stage-3-report.md](docs/qa/stage-3-report.md) | 3단계 완료 기준 검증 결과 |
+| [docs/qa/stage-4a-report.md](docs/qa/stage-4a-report.md) | 4단계 중 운동, 독서의 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
 | [.claude/agents/architect.md](.claude/agents/architect.md) | 설계 담당 에이전트 지침 |
 | [.claude/agents/reviewer.md](.claude/agents/reviewer.md) | 검수 담당 에이전트 지침 |

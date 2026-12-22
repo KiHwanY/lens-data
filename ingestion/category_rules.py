@@ -5,8 +5,6 @@
 
 import hashlib
 import unicodedata
-from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +13,7 @@ import duckdb
 import polars as pl
 
 from ingestion import warehouse
-from ingestion.card_files import decode_text, read_records, visible_entries
+from ingestion.csv_files import decode_text, read_records, visible_entries
 from ingestion.errors import IngestError
 
 RULES_FOLDER = "category_rules"
@@ -29,19 +27,6 @@ _LABEL = f"{RULES_FOLDER}/{RULES_FILE}"
 _FULLWIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
 # staging의 가맹점명 마스킹(mask_numbers, 7자 이상)과 같은 규칙
 _MASKED_NUMBER = r"[\p{Nd}*][^\p{L}]{5,}[\p{Nd}*]"
-
-CREATE_TABLE = """
-CREATE TABLE IF NOT EXISTS raw.card_category_rules (
-    match_type VARCHAR NOT NULL CHECK (match_type IN ('exact', 'contains', 'industry')),
-    pattern VARCHAR NOT NULL,
-    category VARCHAR NOT NULL,
-    _source VARCHAR NOT NULL,
-    _source_file VARCHAR NOT NULL,
-    _source_file_hash VARCHAR NOT NULL,
-    _source_row_number BIGINT NOT NULL,
-    _loaded_at TIMESTAMPTZ NOT NULL
-)
-"""
 
 
 @dataclass(frozen=True)
@@ -170,31 +155,4 @@ def replace_rules(
         if file
         else []
     )
-    stored = con.execute(
-        "SELECT * EXCLUDE (_loaded_at) FROM raw.card_category_rules ORDER BY _source_row_number"
-    ).fetchall()
-    if stored == rows:
-        return
-    _in_transaction(con, lambda: _rewrite(con, rows, loaded_at))
-
-
-def _rewrite(
-    con: duckdb.DuckDBPyConnection, rows: list[tuple[object, ...]], loaded_at: datetime
-) -> None:
-    con.execute("DELETE FROM raw.card_category_rules")
-    if rows:
-        con.executemany(
-            "INSERT INTO raw.card_category_rules VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [(*row, loaded_at) for row in rows],
-        )
-
-
-def _in_transaction(con: duckdb.DuckDBPyConnection, work: Callable[[], None]) -> None:
-    con.execute("BEGIN")
-    try:
-        work()
-        con.execute("COMMIT")
-    except duckdb.Error:
-        with suppress(duckdb.Error):
-            con.execute("ROLLBACK")
-        raise
+    warehouse.sync_table(con, "raw.card_category_rules", rows, loaded_at)

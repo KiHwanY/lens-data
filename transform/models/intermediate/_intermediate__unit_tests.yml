@@ -100,3 +100,53 @@ unit_tests:
         - {transaction_id: r_larger_negative, category: "마트·편의점", category_basis: merchant_contains}
         - {transaction_id: p12, category: "문화·여가", category_basis: merchant_contains}
         - {transaction_id: r_of_cancelled, category: "문화·여가", category_basis: original_purchase}
+
+  - name: unit_workout_duplicates
+    description: 다른 기기가 같은 종목을 절반 이상 겹쳐 기록했을 때만, 더 나은 기록 하나를 남긴다.
+    model: int_workout__sessions
+    given:
+      - input: ref('stg_workout__sessions')
+        rows:
+          - {session_id: "other_app", recorder_key: "a", activity: "달리기", workout_date: "2026-01-05", started_at: "2026-01-05 07:00:00+09", ended_at: "2026-01-05 08:00:00+09", duration_seconds: 3600, distance_m: 10000}
+          - {session_id: "other_app_copy", recorder_key: "b", activity: "달리기", workout_date: "2026-01-05", started_at: "2026-01-05 07:05:00+09", ended_at: "2026-01-05 07:55:00+09", duration_seconds: 3000, distance_m: 9000}
+          - {session_id: "same_device", recorder_key: "a", activity: "걷기", workout_date: "2026-01-05", started_at: "2026-01-05 09:00:00+09", ended_at: "2026-01-05 10:00:00+09", duration_seconds: 3600, distance_m: 4000}
+          - {session_id: "same_device_too", recorder_key: "a", activity: "걷기", workout_date: "2026-01-05", started_at: "2026-01-05 09:10:00+09", ended_at: "2026-01-05 10:00:00+09", duration_seconds: 3000, distance_m: 3000}
+          - {session_id: "other_kind", recorder_key: "b", activity: "자전거", workout_date: "2026-01-05", started_at: "2026-01-05 07:00:00+09", ended_at: "2026-01-05 08:00:00+09", duration_seconds: 3600, distance_m: 20000}
+          - {session_id: "exactly_half", recorder_key: "a", activity: "수영", workout_date: "2026-01-05", started_at: "2026-01-05 11:00:00+09", ended_at: "2026-01-05 12:00:00+09", duration_seconds: 3600, distance_m: 1000}
+          - {session_id: "exactly_half_copy", recorder_key: "b", activity: "수영", workout_date: "2026-01-05", started_at: "2026-01-05 11:30:00+09", ended_at: "2026-01-05 12:30:00+09", duration_seconds: 3500, distance_m: 900}
+          - {session_id: "under_half", recorder_key: "a", activity: "등산", workout_date: "2026-01-05", started_at: "2026-01-05 13:00:00+09", ended_at: "2026-01-05 14:00:00+09", duration_seconds: 3600, distance_m: 5000}
+          - {session_id: "under_half_too", recorder_key: "b", activity: "등산", workout_date: "2026-01-05", started_at: "2026-01-05 13:31:00+09", ended_at: "2026-01-05 14:31:00+09", duration_seconds: 3500, distance_m: 5000}
+          - {session_id: "no_distance", recorder_key: "a", activity: "기타", workout_date: "2026-01-05", started_at: "2026-01-05 15:00:00+09", ended_at: "2026-01-05 16:00:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "has_distance", recorder_key: "b", activity: "기타", workout_date: "2026-01-05", started_at: "2026-01-05 15:10:00+09", ended_at: "2026-01-05 15:50:00+09", duration_seconds: 2400, distance_m: 3000}
+          - {session_id: "tie_first", recorder_key: "b", activity: "근력", workout_date: "2026-01-05", started_at: "2026-01-05 17:00:00+09", ended_at: "2026-01-05 18:00:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "tie_later", recorder_key: "a", activity: "근력", workout_date: "2026-01-05", started_at: "2026-01-05 17:01:00+09", ended_at: "2026-01-05 18:01:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "same_all_x", recorder_key: "a", activity: "근력", workout_date: "2026-01-05", started_at: "2026-01-05 19:00:00+09", ended_at: "2026-01-05 20:00:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "same_all_y", recorder_key: "b", activity: "근력", workout_date: "2026-01-05", started_at: "2026-01-05 19:00:00+09", ended_at: "2026-01-05 20:00:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "touching", recorder_key: "a", activity: "걷기", workout_date: "2026-01-05", started_at: "2026-01-05 20:00:00+09", ended_at: "2026-01-05 21:00:00+09", duration_seconds: 3600, distance_m: null}
+          - {session_id: "touching_too", recorder_key: "b", activity: "걷기", workout_date: "2026-01-05", started_at: "2026-01-05 21:00:00+09", ended_at: "2026-01-05 22:00:00+09", duration_seconds: 3600, distance_m: null}
+          # 알려진 한계: 이미 빠진 기록과 겹쳐도 빠진다. last는 first와 겹치지 않는다.
+          - {session_id: "chain_first", recorder_key: "a", activity: "자전거", workout_date: "2026-01-06", started_at: "2026-01-06 07:00:00+09", ended_at: "2026-01-06 09:00:00+09", duration_seconds: 7200, distance_m: 20000}
+          - {session_id: "chain_middle", recorder_key: "b", activity: "자전거", workout_date: "2026-01-06", started_at: "2026-01-06 08:00:00+09", ended_at: "2026-01-06 09:50:00+09", duration_seconds: 6600, distance_m: 18000}
+          - {session_id: "chain_last", recorder_key: "c", activity: "자전거", workout_date: "2026-01-06", started_at: "2026-01-06 09:00:00+09", ended_at: "2026-01-06 10:30:00+09", duration_seconds: 5400, distance_m: 15000}
+    expect:
+      rows:
+        - {session_id: "other_app", is_duplicate: false}
+        - {session_id: "other_app_copy", is_duplicate: true}
+        - {session_id: "same_device", is_duplicate: false}
+        - {session_id: "same_device_too", is_duplicate: false}
+        - {session_id: "other_kind", is_duplicate: false}
+        - {session_id: "exactly_half", is_duplicate: false}
+        - {session_id: "exactly_half_copy", is_duplicate: true}
+        - {session_id: "under_half", is_duplicate: false}
+        - {session_id: "under_half_too", is_duplicate: false}
+        - {session_id: "no_distance", is_duplicate: true}
+        - {session_id: "has_distance", is_duplicate: false}
+        - {session_id: "tie_first", is_duplicate: false}
+        - {session_id: "tie_later", is_duplicate: true}
+        - {session_id: "same_all_x", is_duplicate: false}
+        - {session_id: "same_all_y", is_duplicate: true}
+        - {session_id: "touching", is_duplicate: false}
+        - {session_id: "touching_too", is_duplicate: false}
+        - {session_id: "chain_first", is_duplicate: false}
+        - {session_id: "chain_middle", is_duplicate: true}
+        - {session_id: "chain_last", is_duplicate: true}

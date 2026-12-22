@@ -2,7 +2,6 @@
 
 import re
 import tomllib
-import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +10,7 @@ from typing import Any, Literal, cast
 
 import polars as pl
 
+from ingestion.csv_files import normalize
 from ingestion.errors import IngestError
 
 CancelStyle = Literal["separate", "flag", "signed"]
@@ -48,11 +48,6 @@ class CardMapping:
         """헤더에 반드시 있어야 하는 파일 컬럼 이름 (중복 없이 적힌 순서)."""
         names = [*self.datetime_columns, *self.columns.values(), *(c for c, _ in self.skip_rows)]
         return tuple(dict.fromkeys(names))
-
-
-def normalize(text: str) -> str:
-    """비교용으로 앞뒤 공백을 없애고 유니코드를 NFC로 맞춘다."""
-    return unicodedata.normalize("NFC", text).strip()
 
 
 def load_mapping(path: Path) -> CardMapping:

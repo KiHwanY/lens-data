@@ -10,7 +10,8 @@
 
 ```mermaid
 flowchart LR
-    SRC["소스<br/>CSV / JSON / API"] --> ING["ingestion<br/>Polars, 검증"]
+    SRC["소스<br/>CSV / API"] --> ING["ingestion<br/>파싱, 검증"]
+    INBOX["임시 보관함<br/>건강 zip (뽑은 뒤 삭제)"] --> ING
     ING --> RAW["DuckDB raw 스키마"]
     RAW --> STG["dbt staging<br/>정제·마스킹"]
     SEED["dbt seeds<br/>카테고리·업종 규칙"] --> STG
@@ -21,20 +22,21 @@ flowchart LR
 
 | 계층 | 위치 | 책임 | 식별 정보 |
 | --- | --- | --- | --- |
-| 소스 파일 | `data/raw/` | 사용자가 넣은 원본. 읽기 전용 | 있을 수 있음 |
+| 임시 보관함 | `data/inbox/health/` | Apple 건강의 내보내기 zip. 운동만 뽑은 뒤 **사용자가 지운다** | 건강 기록 전체. 운동 외에는 읽지 않음 |
+| 소스 파일 | `data/raw/` | 사용자가 넣은 원본과, 프로그램이 건강 zip에서 뽑은 운동. 있는 파일은 고치지 않음 | 있을 수 있음. 책 제목. 운동에는 기기 이름의 해시만 |
 | ingestion | `ingestion/` | 파싱, KST 변환, 금액 정수화, Pandera 검증, 소스 식별자와 `_loaded_at` 부여, 멱등 적재 | 식별 정보 컬럼은 읽지 않음. 이름에 섞인 번호는 있을 수 있음 (로그 출력 금지) |
-| raw | DuckDB `raw` 스키마 | 파일별 모든 거래를 표준 컬럼으로 담은 적재본. 파일 사이의 중복 포함. 개인 분류 규칙 | 가맹점명(거래, 개인 규칙). 카드 이름과 가맹점명에 번호가 섞일 수 있음 |
+| raw | DuckDB `raw` 스키마 | 카드는 파일별 모든 거래(파일 사이의 중복 포함). 개인 분류 규칙, 운동, 독서는 원본의 지금 내용과 같게 맞춘 사본 | 가맹점명(거래, 개인 규칙), 책 제목. 카드 이름과 가맹점명에 번호가 섞일 수 있음 |
 | seeds | `transform/seeds/`, DuckDB `seeds` 스키마 | git으로 관리하는 설정. 카테고리 목록과 일반 업종 규칙 | 없음. 가맹점명도 적지 않음 |
-| staging | `transform/models/staging/` | 파일 사이의 중복 제거, 취소 반영, 마스킹 | **여기서 마스킹·제거** |
-| intermediate | `transform/models/intermediate/` | 조인, 정규화, 카테고리 매핑 | 번호를 가린 가맹점명 |
+| staging | `transform/models/staging/` | 파일 사이의 중복 제거, 취소 반영, 마스킹 | **여기서 마스킹·제거.** 책 제목은 여기까지만 있음 |
+| intermediate | `transform/models/intermediate/` | 조인, 정규화, 카테고리 매핑, 여러 기기가 기록한 같은 운동 표시 | 번호를 가린 가맹점명 |
 | marts | `transform/models/marts/` | 분석용 팩트·디멘션 | 없음 |
 | 리포트 | `reports/` | marts만 조회해 정적 리포트 생성 | 없음 |
 
 ## 오케스트레이션
 
-Dagster 잡 `card_refresh` 하나가 수집과 `dbt build` 를 차례로 실행한다. 리포트는 5단계에서 이 뒤에 붙인다. 수동 명령도 그대로 쓸 수 있다.
+소스마다 잡이 하나씩 있고(`card_refresh`, `workout_refresh`, `reading_refresh`), 각 잡은 그 소스의 수집과 전체 `dbt build` 를 차례로 실행한다. 한 소스의 수집이 실패해도 다른 잡은 돈다. 리포트는 5단계에서 이 뒤에 붙인다. 수동 명령도 그대로 쓸 수 있다.
 
-- **센서**: `data/raw/` 의 카드 파일과 개인 규칙, `ingestion/cards/` 의 매핑이 바뀌었는지 60초 간격으로 확인한다. 두 번 연속 같을 때만 실행해 복사 중인 파일을 피한다. 잘못된 파일은 바뀔 때까지 다시 실행하지 않는다.
+- **센서**: `data/raw/` 의 카드 파일과 개인 규칙, `ingestion/cards/` 의 매핑, 건강 데이터의 임시 보관함, 독서 폴더가 바뀌었는지 소스별로 60초 간격으로 확인한다. 두 번 연속 같을 때만 실행해 복사 중인 파일을 피한다. 잘못된 파일은 바뀔 때까지 다시 실행하지 않는다.
 - **스케줄**: 매주 월요일 08:00 KST. 꺼져 있어 놓치면 다시 켰을 때 한 번 실행한다.
 - **동시 실행**: 한 번에 하나. DuckDB 파일은 한 프로세스만 쓸 수 있다.
 - **실패 알림**: 고정된 문구의 macOS 알림. 값과 파일 이름을 담지 않는다.

@@ -12,12 +12,12 @@ from jinja2 import Environment
 from ingestion import warehouse
 from ingestion.category_rules import (
     CATEGORIES_SEED,
-    CREATE_TABLE,
     load_rules,
     match_key,
     replace_rules,
 )
 from ingestion.errors import IngestError
+from ingestion.raw_tables import CARD_CATEGORY_RULES
 
 KST = ZoneInfo("Asia/Seoul")
 HEADER = "match_type,pattern,category"
@@ -142,7 +142,7 @@ def test_match_key_is_the_same_in_python_and_dbt() -> None:
 def test_replacing_rules_mirrors_the_file(tmp_path: Path) -> None:
     con = duckdb.connect()
     con.execute("CREATE SCHEMA raw")
-    con.execute(CREATE_TABLE)
+    con.execute(CARD_CATEGORY_RULES)
     first, second = (datetime(2026, 1, day, tzinfo=KST) for day in (1, 2))
     everything = (
         "SELECT pattern, _loaded_at = TIMESTAMPTZ '2026-01-01 00:00:00+09' "

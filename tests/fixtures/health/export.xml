@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 지어낸 값이다. 실제 내보내기에서 가져오지 않았다. -->
+<!DOCTYPE HealthData [
+<!-- 문법이 틀린 선언도 문제없이 지나가야 한다 ]> -->
+<!ELEMENT HealthData (ExportDate,Me,(Record|Workout)*)>
+<!ATTLIST Workout
+  workoutActivityType CDATA #REQUIRED
+  duration CDATA #IMPLIED
+  device CDATA
+>
+<!ELEMENT WorkoutStatistics EMPTY
+]>
+<HealthData locale="ko_KR">
+ <ExportDate value="2026-02-10 09:00:00 +0900"/>
+ <Me HKCharacteristicTypeIdentifierDateOfBirth="1900-01-02" HKCharacteristicTypeIdentifierBloodType="가짜혈액형"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="김가짜의 Apple Watch" unit="count/min" startDate="2026-01-05 00:31:00 +0900" endDate="2026-01-05 00:31:00 +0900" value="7777777"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="30" durationUnit="min" sourceName="김가짜의 Apple Watch" startDate="2026-01-05 00:30:00 +0900" endDate="2026-01-05 01:00:00 +0900">
+  <MetadataEntry key="가짜메모" value="7777777"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" average="7777777" unit="count/min"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="5.0" unit="km"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="45" durationUnit="min" sourceName="김가짜의 Apple Watch" startDate="2026-01-05 19:00:00 +0900" endDate="2026-01-05 19:45:00 +0900"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="45" durationUnit="min" sourceName="김가짜의 Apple Watch" startDate="2026-01-05 19:00:00 +0900" endDate="2026-01-05 19:45:00 +0900"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="42" durationUnit="min" sourceName="김가짜의 Apple Watch" startDate="2026-01-07 07:00:00 +0900" endDate="2026-01-07 07:42:00 +0900">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="6.5" unit="km"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="40" durationUnit="min" sourceName="가짜러닝앱" startDate="2026-01-07 07:01:00 +0900" endDate="2026-01-07 07:41:00 +0900">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="6.4" unit="km"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="60" durationUnit="min" totalDistance="4.2" totalDistanceUnit="km" sourceName="김가짜의 Apple Watch" startDate="2026-01-09 22:00:00 +0000" endDate="2026-01-09 23:00:00 +0000"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="90.5" durationUnit="min" sourceName="김가짜의 Apple Watch" startDate="2026-02-01 23:50:00 +0900" endDate="2026-02-02 01:20:30 +0900">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceCycling" sum="25.125" unit="km"/>
+ </Workout>
+</HealthData>
