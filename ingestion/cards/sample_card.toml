@@ -1,0 +1,27 @@
+# 가상 카드사. 실제 카드사의 양식이 아니다. 시험 실행과 새 매핑의 예시로 쓴다.
+# 새 카드사는 이 파일을 복사해 고친다. 규칙은 docs/stages/stage-1.md "카드사 매핑" 참고.
+cancel_style = "separate"
+
+[columns]
+merchant_name = "가맹점명"
+amount_krw = "승인금액"
+approval_number = "승인번호"
+status = "승인구분"
+installment_months = "할부"
+card_label = "카드명"
+merchant_category = "업종"
+foreign_amount = "현지금액"
+currency = "통화"
+
+[transacted_at]
+columns = ["승인일자", "승인시각"]
+format = "%Y.%m.%d %H:%M"
+has_time = true
+
+[status_values]
+approved = ["승인"]
+cancelled = ["취소"]
+
+[[skip_rows]]
+column = "승인일자"
+equals = ["합계"]

@@ -24,7 +24,7 @@ uv sync
 
 카드 지출을 수집하고 월별로 집계합니다.
 
-1. 카드사 매핑을 `ingestion/cards/<카드사>.toml` 에 둡니다. 형식은 [1단계 설계](docs/stages/stage-1.md)의 "카드사 매핑"을 봅니다. 아직 등록된 실제 카드사는 없습니다.
+1. 카드사 매핑을 `ingestion/cards/<카드사>.toml` 에 둡니다. 형식은 [1단계 설계](docs/stages/stage-1.md)의 "카드사 매핑"을 봅니다. 아직 등록된 실제 카드사는 없습니다. `sample_card.toml` 은 지어낸 양식이며 복사해서 고치는 예시입니다.
 2. 승인(이용) 내역 CSV를 `data/raw/card/<카드사>/2026-01.csv` 형식의 이름으로 넣습니다.
 3. 수집한 뒤 모델을 만듭니다.
 
@@ -38,7 +38,19 @@ uv run dbt build --project-dir transform --profiles-dir transform
 
 결과는 `data/warehouse/lens.duckdb` 의 `marts.fct_card_spending_monthly` 에 있습니다. 매핑을 고쳤다면 이 DB 파일을 지우고 다시 실행합니다. 원본은 `data/raw/` 에 그대로 있어 같은 결과를 다시 만들 수 있습니다.
 
-가짜 데이터로 검사합니다.
+### 가짜 데이터로 시험하기
+
+가상 카드 `sample_card` 의 석 달 치 거래가 준비되어 있습니다. 아래로 원본 폴더에 넣은 뒤 위의 두 명령을 실행합니다.
+
+```bash
+mkdir -p data/raw/card && cp -Rn tests/fixtures/sample/card/sample_card data/raw/card/
+```
+
+기대 결과는 2026년 10월 1,800,350원, 11월 1,150,050원, 12월 289,000원(원화 금액이 없는 해외 거래 1건 제외)입니다.
+
+**실제 카드를 넣기 전에** `data/raw/card/sample_card/` 와 `data/warehouse/lens.duckdb` 를 지웁니다. 남겨 두면 가짜 지출이 실제 지출과 함께 집계됩니다.
+
+### 테스트
 
 ```bash
 uv run pytest

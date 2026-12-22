@@ -428,7 +428,7 @@ dbt 테스트는 staging 16개(컬럼 13, 단독 3)와 mart 7개(컬럼 5, 유�
 | T5. dbt | T4 | 스키마 매크로, 마스킹 매크로, source, 모델 2개와 테스트 23개, `stg_sample__transactions` 삭제 |
 | T6. 전 구간 테스트와 문서 | T5 | 임시 DB로 수집과 `dbt build` 를 하위 프로세스로 실행하는 pytest, `docs/architecture.md` 계층 표 수정, `CLAUDE.md` 명령 목록에 수집 명령 추가, 아래 V 항목 결과 기록 |
 
-`ingestion/cards/` 는 실제 카드사 매핑이 생기기 전까지 비워 둔다(`.gitkeep`).
+`ingestion/cards/` 에는 지어낸 양식인 `sample_card.toml` 만 있다. 시험 실행과 새 매핑의 예시로 쓰며, 실제 카드사는 아직 없다. 가짜 거래는 `tests/fixtures/sample/` 에 있다.
 
 ### 구현 중 확인할 것
 

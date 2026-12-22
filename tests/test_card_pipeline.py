@@ -13,7 +13,7 @@ import pytest
 
 from ingestion import warehouse
 from ingestion.__main__ import main
-from ingestion.card import CREATE_TABLE
+from ingestion.card import CREATE_TABLE, DEFAULT_MAPPING_DIR
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
@@ -278,6 +278,18 @@ def test_edge_cases_in_staging(db: Path, tmp_path: Path) -> None:
         "SELECT DISTINCT merchant_name, card_label FROM staging.stg_card__transactions "
         "WHERE transacted_date = DATE '2026-02-01'"
     ) == [("가짜가게 ****", "가짜카드 ****")]
+
+
+def test_sample_card_runs_with_registered_mappings(db: Path, tmp_path: Path) -> None:
+    """README의 시험 실행. 등록된 매핑 폴더를 그대로 쓴다."""
+    assert ingest(FIXTURES / "sample", DEFAULT_MAPPING_DIR) == 0
+    assert "PASS=25 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    # 픽스처를 만들 때 파이프라인과 따로 더한 값
+    assert mart() == [
+        (date(2026, 10, 1), "sample_card", 1_800_350, 0),
+        (date(2026, 11, 1), "sample_card", 1_150_050, 0),
+        (date(2026, 12, 1), "sample_card", 289_000, 1),
+    ]
 
 
 def test_build_without_ingestion_fails_and_empty_raw_succeeds(db: Path, tmp_path: Path) -> None:
