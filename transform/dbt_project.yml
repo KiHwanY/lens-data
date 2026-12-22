@@ -1,0 +1,17 @@
+name: lens
+version: "0.0.0"
+config-version: 2
+profile: lens
+
+model-paths: ["models"]
+target-path: target
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  # 개인 데이터 프로젝트이므로 사용 통계를 외부로 보내지 않는다.
+  send_anonymous_usage_stats: false
+
+models:
+  lens:
+    staging:
+      +materialized: view

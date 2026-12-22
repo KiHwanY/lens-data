@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: stg_sample__transactions
+    description: dbt 연결 확인용 빈 모델. 행이 없으며 1단계에서 삭제한다.
+    columns:
+      - name: transacted_at
+        description: 거래 시각 (KST로 해석한 시점)
+        data_tests:
+          - not_null
+      - name: amount_krw
+        description: 거래 금액. 원 단위 정수이며 취소는 음수
+        data_tests:
+          - not_null
+      - name: _source
+        description: 소스 식별자
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["sample"]
+      - name: _source_file_hash
+        description: 원본 파일 바이트의 SHA-256. 행 번호와 함께 유일하다
+      - name: _source_row_number
+        description: 헤더를 제외한 1부터의 원본 행 번호
+      - name: _loaded_at
+        description: 수집 시각 (KST로 해석한 시점)
+        data_tests:
+          - not_null

@@ -1,0 +1,12 @@
+# 비밀값이 없으므로 커밋한다.
+lens:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # dbt는 상대 경로를 실행 위치 기준으로 푼다. 저장소 루트에서 실행하거나 LENS_DUCKDB_PATH를 쓴다.
+      path: "{{ env_var('LENS_DUCKDB_PATH', 'data/warehouse/lens.duckdb') }}"
+      schema: main
+      threads: 4
+      settings:
+        TimeZone: Asia/Seoul

@@ -1,0 +1,26 @@
+# 개인 데이터: 예외 패턴을 두지 않는다 (.gitkeep 2개만 git add -f 로 추가)
+data/
+*.duckdb
+*.duckdb.*
+
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# dbt
+transform/target/
+transform/logs/
+transform/dbt_packages/
+transform/.user.yml
+logs/
+
+# Node
+node_modules/
