@@ -28,6 +28,7 @@
 | dagster, dagster-webserver | 1.13.35 | 2026-12-18 | >=3.11,<3.15 | [PyPI](https://pypi.org/project/dagster/1.13.35/) |
 | dagster-dbt | 0.29.35 | 2026-12-18 | >=3.11,<3.15 | [PyPI](https://pypi.org/project/dagster-dbt/0.29.35/) |
 | pandera[polars] | 0.37.1 | 2026-12-17 | >=3.10 | [PyPI](https://pypi.org/project/pandera/0.37.1/) |
+| python-dotenv | 1.2.4 | - | - | 1단계에서 직접 의존성으로 추가. dbt와 같은 방식으로 `.env` 를 읽는다. 이미 dbt-core와 dagster가 설치하던 패키지다 ([PyPI](https://pypi.org/project/python-dotenv/1.2.4/)) |
 | pytest | 9.2.0 | 2026-10-27 | >=3.10 | [PyPI](https://pypi.org/project/pytest/9.2.0/) |
 | ruff | 0.17.8 | 2026-12-17 | >=3.7 | [PyPI](https://pypi.org/project/ruff/0.17.8/) |
 | mypy | 2.5.0 | 2026-12-16 | >=3.10 | [PyPI](https://pypi.org/project/mypy/2.5.0/) |
@@ -174,7 +175,7 @@ uv run dbt build --project-dir transform --profiles-dir transform
 ```
 
 - 다른 폴더에서 실행하면 그 아래에 `data/warehouse/` 가 없으므로 `Cannot open file` 오류로 실패한다. 엉뚱한 곳에 DB를 만들지 않는다 **[확인: `transform/` 에서 실행]**.
-- dbt 1.12는 실행 위치의 `.env` 를 자동으로 읽지만 ingestion은 읽지 않는다 **[확인: 실행]**. DB가 갈리지 않도록 `LENS_DUCKDB_PATH` 는 셸 환경변수로만 지정한다.
+- dbt 1.12는 실행 위치의 `.env` 를 자동으로 읽는다. 1단계부터 ingestion도 같은 방식으로 읽으므로 `LENS_DUCKDB_PATH` 를 `.env` 에 적어도 두 도구가 같은 DB를 쓴다 **[확인: 테스트]**. 셸 환경변수가 우선한다.
 - 실행 위치를 바꿔야 하면 `LENS_DUCKDB_PATH` 에 절대 경로를 준다. 3단계에서 Dagster가 dbt를 실행할 때 이 방법을 쓴다.
 
 ## 7. 구현 단계 검증 항목

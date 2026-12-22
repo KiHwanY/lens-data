@@ -1,0 +1,44 @@
+version: 2
+
+sources:
+  - name: raw
+    description: ingestion이 적재한 원본 거래. 파일 사이의 중복이 남아 있다.
+    schema: raw
+    tables:
+      - name: card_transactions
+        description: 카드사 공통 거래 표. 파일의 거래 1줄이 1행이며 식별 정보 컬럼은 적재하지 않는다.
+        columns:
+          - name: transacted_at
+            description: 거래 시각 (KST로 해석한 시점)
+          - name: has_time
+            description: 원본에 시각이 있었는지. false면 00:00은 실제 시각이 아니다
+          - name: merchant_name
+            description: 원본 가맹점명. 전화번호 등이 섞일 수 있다
+          - name: record_type
+            description: purchase(결제), cancelled_purchase(취소된 원거래), refund(별도 취소 행)
+          - name: amount_krw
+            description: 원본의 원화 금액. 원 단위 정수이며 원화 금액이 없는 외화 거래만 NULL
+          - name: cancelled_amount_krw
+            description: 부분 취소 금액. 부분 취소가 아니면 NULL
+          - name: approval_number
+            description: 승인번호
+          - name: installment_months
+            description: 할부 개월 수. 0은 일시불, NULL은 정보 없음
+          - name: card_label
+            description: 원본 카드 이름. 카드번호가 섞일 수 있다
+          - name: merchant_category
+            description: 카드사가 준 업종
+          - name: foreign_amount
+            description: 현지 금액
+          - name: currency
+            description: 통화 코드
+          - name: _source
+            description: 카드사 식별자
+          - name: _source_file
+            description: 원본 파일 이름
+          - name: _source_file_hash
+            description: 원본 파일 바이트의 SHA-256
+          - name: _source_row_number
+            description: 원본 파일의 실제 줄 번호
+          - name: _loaded_at
+            description: 수집 시각

@@ -1,0 +1,19 @@
+# 가짜 카드사: 원거래의 상태가 바뀜, 취소 금액이 따로 적힘
+cancel_style = "flag"
+
+[columns]
+merchant_name = "사용처"
+amount_krw = "금액"
+approval_number = "승인번호"
+status = "상태"
+cancelled_amount = "취소금액"
+
+[transacted_at]
+columns = ["거래일시"]
+format = "%Y-%m-%d %H:%M:%S"
+has_time = true
+
+[status_values]
+approved = ["정상"]
+partial = ["부분취소"]
+cancelled = ["취소"]

@@ -7,7 +7,7 @@
 | 단계 | 내용 | 상태 | 설계 | QA |
 | --- | --- | --- | --- | --- |
 | 0 | 기반 | 완료 | [stage-0](docs/stages/stage-0.md) | [보고서](docs/qa/stage-0-report.md) |
-| 1 | 첫 파이프라인(지출) | 구현 중 | [stage-1](docs/stages/stage-1.md) | - |
+| 1 | 첫 파이프라인(지출) | 완료 | [stage-1](docs/stages/stage-1.md) | [보고서](docs/qa/stage-1-report.md) |
 | 2 | dbt 본격화 | 예정 | - | - |
 | 3 | 오케스트레이션 | 예정 | - | - |
 | 4 | 소스 확장 | 예정 | - | - |
@@ -22,6 +22,28 @@
 uv sync
 ```
 
+카드 지출을 수집하고 월별로 집계합니다.
+
+1. 카드사 매핑을 `ingestion/cards/<카드사>.toml` 에 둡니다. 형식은 [1단계 설계](docs/stages/stage-1.md)의 "카드사 매핑"을 봅니다. 아직 등록된 실제 카드사는 없습니다.
+2. 승인(이용) 내역 CSV를 `data/raw/card/<카드사>/2026-01.csv` 형식의 이름으로 넣습니다.
+3. 수집한 뒤 모델을 만듭니다.
+
+```bash
+uv run python -m ingestion card
+```
+
+```bash
+uv run dbt build --project-dir transform --profiles-dir transform
+```
+
+결과는 `data/warehouse/lens.duckdb` 의 `marts.fct_card_spending_monthly` 에 있습니다. 매핑을 고쳤다면 이 DB 파일을 지우고 다시 실행합니다. 원본은 `data/raw/` 에 그대로 있어 같은 결과를 다시 만들 수 있습니다.
+
+가짜 데이터로 검사합니다.
+
+```bash
+uv run pytest
+```
+
 ## 문서
 
 | 문서 | 내용 |
@@ -32,6 +54,7 @@ uv sync
 | [docs/stages/stage-0.md](docs/stages/stage-0.md) | 0단계 설계: 프로젝트 기반 |
 | [docs/stages/stage-1.md](docs/stages/stage-1.md) | 1단계 설계: 카드 CSV에서 월별 지출까지 |
 | [docs/qa/stage-0-report.md](docs/qa/stage-0-report.md) | 0단계 완료 기준 검증 결과 |
+| [docs/qa/stage-1-report.md](docs/qa/stage-1-report.md) | 1단계 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
 | [.claude/agents/architect.md](.claude/agents/architect.md) | 설계 담당 에이전트 지침 |
 | [.claude/agents/reviewer.md](.claude/agents/reviewer.md) | 검수 담당 에이전트 지침 |

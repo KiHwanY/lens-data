@@ -1,0 +1,11 @@
+# 가짜 카드사: 취소가 음수 행, 승인번호와 시각 없음
+cancel_style = "signed"
+
+[columns]
+merchant_name = "내용"
+amount_krw = "금액"
+
+[transacted_at]
+columns = ["날짜"]
+format = "%Y-%m-%d"
+has_time = false

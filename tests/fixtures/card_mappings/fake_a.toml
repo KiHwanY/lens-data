@@ -1,0 +1,26 @@
+# 가짜 카드사: 취소가 별도 행, 승인번호 있음
+cancel_style = "separate"
+
+[columns]
+merchant_name = "가맹점명"
+amount_krw = "이용금액"
+approval_number = "승인번호"
+status = "구분"
+installment_months = "할부"
+card_label = "카드명"
+merchant_category = "업종"
+foreign_amount = "현지금액"
+currency = "통화"
+
+[transacted_at]
+columns = ["이용일자", "이용시각"]
+format = "%Y.%m.%d %H:%M"
+has_time = true
+
+[status_values]
+approved = ["승인"]
+cancelled = ["취소"]
+
+[[skip_rows]]
+column = "이용일자"
+equals = ["합계"]

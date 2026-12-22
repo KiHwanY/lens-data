@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: fct_card_spending_monthly
+    description: >
+      월별 카드사별 지출. 그 달(KST)에 결제한 금액에서 취소 금액을 뺀 값이다.
+      할부는 결제한 달에 전액, 별도 행으로 온 취소는 취소한 달에 반영한다.
+    data_tests:
+      - unique:
+          name: unique_fct_card_spending_monthly_month_source
+          arguments:
+            column_name: "(spend_month || '|' || _source)"
+    columns:
+      - name: spend_month
+        description: 그 달의 1일 (KST)
+        data_tests: [not_null]
+      - name: _source
+        description: 카드사 식별자
+        data_tests: [not_null]
+      - name: spend_krw
+        description: 월별 지출 (원 단위 정수). 취소가 더 크면 음수일 수 있다
+        data_tests: [not_null]
+      - name: unconverted_count
+        description: 원화 금액이 없어 합계에서 빠진 거래 수. 0보다 크면 지출이 실제보다 적다
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 포함된 거래의 가장 늦은 수집 시각
+        data_tests: [not_null]

@@ -21,9 +21,9 @@ flowchart LR
 | 계층 | 위치 | 책임 | 식별 정보 |
 | --- | --- | --- | --- |
 | 소스 파일 | `data/raw/` | 사용자가 넣은 원본. 읽기 전용 | 있을 수 있음 |
-| ingestion | `ingestion/` | 파싱, Pandera 검증, 소스 식별자와 `_loaded_at` 부여, 멱등 적재 | 있을 수 있음 (로그 출력 금지) |
-| raw | DuckDB `raw` 스키마 | 소스 구조를 유지한 적재본 | 있을 수 있음 |
-| staging | `transform/models/staging/` | 타입·이름 정리, KST 변환, 금액 정수화, 마스킹 또는 제거 | **여기서 마스킹·제거** |
+| ingestion | `ingestion/` | 파싱, KST 변환, 금액 정수화, Pandera 검증, 소스 식별자와 `_loaded_at` 부여, 멱등 적재 | 식별 정보 컬럼은 읽지 않음. 이름에 섞인 번호는 있을 수 있음 (로그 출력 금지) |
+| raw | DuckDB `raw` 스키마 | 파일별 모든 거래를 표준 컬럼으로 담은 적재본. 파일 사이의 중복 포함 | 카드 이름과 가맹점명에 섞인 번호만 있을 수 있음 |
+| staging | `transform/models/staging/` | 파일 사이의 중복 제거, 취소 반영, 마스킹 | **여기서 마스킹·제거** |
 | intermediate | `transform/models/intermediate/` | 조인, 정규화, 카테고리 매핑 | 없음 |
 | marts | `transform/models/marts/` | 분석용 팩트·디멘션 | 없음 |
 | 리포트 | `reports/` | marts만 조회해 정적 리포트 생성 | 없음 |
@@ -50,5 +50,7 @@ Dagster가 수집부터 리포트까지 전체를 asset 그래프로 관리한�
 | 4 | 소스 확장 | 운동·독서·날씨·환율 추가, 소스 간 조인 mart (예: 날씨별 운동량) |
 | 5 | 리포트 | Evidence 주간 리포트(지출 추이, 카테고리, 운동·날씨 상관, 독서 통계), 자동 빌드 |
 | 6 | 품질·운영 | 데이터 신선도(freshness) 체크, 이상치 탐지, 리포트 정적 배포(선택), README 정리 |
+
+계층별 책임은 1단계 카드 소스를 기준으로 적었다. 1~2단계 사이에는 intermediate 없이 mart가 staging을 바로 참조한다.
 
 각 단계의 상세 설계는 `docs/stages/stage-N.md` 에 둔다. 6단계의 정적 배포는 원칙 3과 충돌할 수 있으므로, 배포 여부와 공개 범위를 사용자가 정한 뒤에만 진행한다.

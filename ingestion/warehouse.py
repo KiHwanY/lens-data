@@ -14,8 +14,8 @@ import polars as pl
 DUCKDB_PATH_ENV = "LENS_DUCKDB_PATH"
 TIMEZONE = "Asia/Seoul"
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_DEFAULT_PATH = _REPO_ROOT / "data" / "warehouse" / "lens.duckdb"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_PATH = REPO_ROOT / "data" / "warehouse" / "lens.duckdb"
 _INCOMING_VIEW = "_lens_incoming"
 
 

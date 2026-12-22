@@ -33,6 +33,7 @@
 
 ```
 ingestion/         소스별 수집·파싱 모듈 (Polars)
+  cards/           카드사별 컬럼 매핑 (TOML)
 orchestration/     Dagster assets, jobs, schedules, sensors
 transform/         dbt 프로젝트
   models/staging/
@@ -92,6 +93,7 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
+uv run python -m ingestion card        # 카드 CSV 수집. dbt보다 먼저 실행
 uv run dagster dev
 uv run dbt build --project-dir transform --profiles-dir transform
 npm run dev --prefix reports   # 5단계 전 재결정
