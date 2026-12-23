@@ -16,6 +16,10 @@ class DatabaseBusyError(IngestError):
     """DB를 열지 못했다. 다른 프로그램이 닫으면 다시 실행해 해결된다."""
 
 
+class SourceUnavailableError(IngestError):
+    """외부 서버가 잠시 응답하지 않는다. 나중에 다시 실행하면 해결될 수 있다."""
+
+
 class PartialIngestError(IngestError):
     """거래는 적재했지만 뒤의 작업이 실패했다. 다시 실행하면 맞춰진다."""
 

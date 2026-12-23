@@ -164,3 +164,50 @@ models:
       - name: _loaded_at
         description: 수집 시각
         data_tests: [not_null]
+
+  - name: stg_weather__daily
+    description: 하루 날씨. 관측이 아니라 수치모델의 격자값이다.
+    columns:
+      - name: weather_date
+        description: KST 날짜
+        data_tests: [unique, not_null]
+      - name: temperature_mean_c
+        description: 하루 평균 기온(°C)
+      - name: temperature_max_c
+        description: 하루 최고 기온(°C)
+      - name: temperature_min_c
+        description: 하루 최저 기온(°C)
+      - name: precipitation_mm
+        description: 하루 강수량(mm). 비와 눈을 녹인 양
+      - name: snowfall_cm
+        description: 하루 적설량(cm)
+      - name: _source
+        description: 항상 open_meteo
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 수집 시각
+        data_tests: [not_null]
+
+  - name: stg_fx__rates_daily
+    description: 날짜별 통화별 원화 환율. 유로 기준값을 교차 계산했으며 영업일만 있다.
+    data_tests:
+      - unique:
+          name: unique_stg_fx__rates_daily_key
+          arguments:
+            column_name: "(rate_date || '|' || currency)"
+    columns:
+      - name: rate_date
+        description: 환율의 날짜
+        data_tests: [not_null]
+      - name: currency
+        description: 통화 코드. EUR과 KRW도 있다
+        data_tests: [not_null]
+      - name: krw_per_unit
+        description: 1통화당 원. 어림 계산에만 쓰는 실수
+        data_tests: [not_null]
+      - name: _source
+        description: 항상 ecb
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 수집 시각
+        data_tests: [not_null]

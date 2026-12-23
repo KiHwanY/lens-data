@@ -7,7 +7,9 @@ with by_category as (
         spend_month,
         _source,
         sum(spend_krw) as spend_krw,
-        sum(unconverted_count) as unconverted_count
+        sum(unconverted_count) as unconverted_count,
+        sum(estimated_krw) as estimated_krw,
+        sum(unestimated_count) as unestimated_count
     from {{ ref('fct_card_spending_by_category_monthly') }}
     group by 1, 2
 )
@@ -21,3 +23,5 @@ full outer join by_category
 where
     monthly.spend_krw is distinct from by_category.spend_krw
     or monthly.unconverted_count is distinct from by_category.unconverted_count
+    or monthly.estimated_krw is distinct from by_category.estimated_krw
+    or monthly.unestimated_count is distinct from by_category.unestimated_count

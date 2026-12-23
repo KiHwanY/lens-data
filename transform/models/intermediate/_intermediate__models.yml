@@ -72,3 +72,30 @@ models:
       - name: _loaded_at
         description: 수집 시각
         data_tests: [not_null]
+
+  - name: int_card__transactions_converted
+    description: >
+      원화 금액이 없는 거래에 추정액을 붙인 카드 거래. 거래 1건이 1행이며 행을 거르지 않는다.
+      추정액은 거래일 또는 그 앞 7일 안의 가장 가까운 유럽중앙은행 환율로 계산하며 카드사의 청구액과 다르다.
+    columns:
+      - name: transaction_id
+        description: staging의 거래 식별자
+        data_tests: [unique, not_null]
+      - name: transacted_date
+        description: 거래의 KST 날짜
+        data_tests: [not_null]
+      - name: category
+        description: 카테고리 또는 '미분류'
+        data_tests: [not_null]
+      - name: spend_krw
+        description: 지출에 반영할 금액. 원화 금액이 없는 외화 거래는 NULL
+      - name: estimated_krw
+        description: 추정액(원). spend_krw가 NULL이고 환율이 있을 때만 있다. 취소는 음수
+      - name: estimate_rate_date
+        description: 추정에 쓴 환율의 날짜
+      - name: _source
+        description: 카드사 식별자
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 거래의 수집 시각
+        data_tests: [not_null]

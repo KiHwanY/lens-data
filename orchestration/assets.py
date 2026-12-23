@@ -22,11 +22,12 @@ from dagster import (
 )
 from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
 
-from ingestion import card, reading, warehouse, workout
+from ingestion import card, fx, http, reading, warehouse, weather, workout
 from ingestion.errors import (
     DatabaseBusyError,
     IngestError,
     PartialIngestError,
+    SourceUnavailableError,
     describe_unexpected,
 )
 
@@ -34,6 +35,8 @@ TRANSACTIONS = AssetKey(["raw", "card_transactions"])
 CATEGORY_RULES = AssetKey(["raw", "card_category_rules"])
 WORKOUTS = AssetKey(["raw", "workout_sessions"])
 BOOKS = AssetKey(["raw", "reading_books"])
+WEATHER = AssetKey(["raw", "weather_daily"])
+FX_RATES = AssetKey(["raw", "fx_rates_daily"])
 # 다시 실행하면 해결되는 실패만 재시도한다. 나머지는 _guarded가 재시도를 끈다.
 RETRY = RetryPolicy(max_retries=3, delay=60)
 
@@ -125,11 +128,38 @@ def ingest_reading() -> MaterializeResult[None]:
     )
 
 
+@asset(
+    key=WEATHER,
+    description="Open-Meteo의 하루 날씨",
+    group_name="raw",
+    retry_policy=RETRY,
+)
+def ingest_weather() -> MaterializeResult[None]:
+    result = _guarded(lambda: weather.ingest_weather(card.DEFAULT_RAW_DIR))
+    return MaterializeResult(metadata=_received(result.rows, result.saved))
+
+
+@asset(
+    key=FX_RATES,
+    description="유럽중앙은행 기준환율",
+    group_name="raw",
+    retry_policy=RETRY,
+)
+def ingest_fx() -> MaterializeResult[None]:
+    result = _guarded(lambda: fx.ingest_fx(card.DEFAULT_RAW_DIR))
+    return MaterializeResult(metadata=_received(result.rows, result.saved))
+
+
+def _received(rows: int, saved: bool) -> dict[str, int]:
+    # 요청을 꺼 둔 채 잊으면 성공으로만 보이므로 함께 남긴다.
+    return {"rows": rows, "saved": int(saved), "offline": int(http.is_offline())}
+
+
 def _guarded[T](ingest: Callable[[], T]) -> T:
     """수집하고, 실패는 저장해도 되는 메시지만 담아 알린다."""
     try:
         return ingest()
-    except (DatabaseBusyError, PartialIngestError) as error:
+    except (DatabaseBusyError, PartialIngestError, SourceUnavailableError) as error:
         raise Failure("\n".join(error.messages)) from None
     except IngestError as error:
         raise Failure("\n".join(error.messages), allow_retries=False) from None

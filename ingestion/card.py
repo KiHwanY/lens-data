@@ -79,7 +79,7 @@ def ingest_cards(raw_dir: Path, mapping_dir: Path) -> IngestResult:
     if errors:
         raise IngestError(errors)
     stored = _store(tables, frames, rules, loaded_at)
-    known = {"card", category_rules.RULES_FOLDER, "workout", "reading"}
+    known = {"card", category_rules.RULES_FOLDER, "workout", "reading", "weather", "fx"}
     unknown = sum(1 for entry in visible_entries(raw_dir) if entry.name not in known)
     return replace(stored, unknown_folders=unknown)
 

@@ -105,3 +105,43 @@ sources:
             description: 원본 파일의 실제 줄 번호
           - name: _loaded_at
             description: 이 내용을 처음 적재한 시각
+      - name: weather_daily
+        description: 하루 날씨. 관측이 아니라 수치모델의 격자값이다. 위치는 적재하지 않는다. 받지 않으면 비어 있다.
+        columns:
+          - name: weather_date
+            description: KST 날짜
+          - name: temperature_mean_c
+            description: 하루 평균 기온(°C). 아직 없으면 NULL
+          - name: temperature_max_c
+            description: 하루 최고 기온(°C). 아직 없으면 NULL
+          - name: temperature_min_c
+            description: 하루 최저 기온(°C). 아직 없으면 NULL
+          - name: precipitation_mm
+            description: 하루 강수량(mm). 비와 눈을 녹인 양. 아직 없으면 NULL
+          - name: snowfall_cm
+            description: 하루 적설량(cm). 아직 없으면 NULL
+          - name: _source
+            description: 항상 open_meteo
+          - name: _source_file
+            description: 보관한 응답 파일의 이름
+          - name: _source_file_hash
+            description: 보관한 응답 파일 바이트의 SHA-256
+          - name: _loaded_at
+            description: 이 내용을 처음 적재한 시각
+      - name: fx_rates_daily
+        description: 유럽중앙은행 기준환율. 2020년 이후의 영업일만 있고, 값이 없는 통화는 행이 없다.
+        columns:
+          - name: rate_date
+            description: 환율의 날짜
+          - name: currency
+            description: 통화 코드
+          - name: units_per_eur
+            description: 1유로당 그 통화의 값
+          - name: _source
+            description: 항상 ecb
+          - name: _source_file
+            description: 보관한 응답 파일의 이름
+          - name: _source_file_hash
+            description: 보관한 응답 파일 바이트의 SHA-256
+          - name: _loaded_at
+            description: 이 내용을 처음 적재한 시각

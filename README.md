@@ -10,7 +10,7 @@
 | 1 | 첫 파이프라인(지출) | 완료 | [stage-1](docs/stages/stage-1.md) | [보고서](docs/qa/stage-1-report.md) |
 | 2 | dbt 본격화(카테고리) | 완료 | [stage-2](docs/stages/stage-2.md) | [보고서](docs/qa/stage-2-report.md) |
 | 3 | 오케스트레이션 | 완료 | [stage-3](docs/stages/stage-3.md) | [보고서](docs/qa/stage-3-report.md) |
-| 4 | 소스 확장 | 4a(운동, 독서) 완료, 4b(날씨, 환율) 보류 | [stage-4](docs/stages/stage-4.md) | [4a 보고서](docs/qa/stage-4a-report.md) |
+| 4 | 소스 확장 | 완료 | [stage-4](docs/stages/stage-4.md) | [4a](docs/qa/stage-4a-report.md), [4b](docs/qa/stage-4b-report.md) |
 | 5 | 리포트 | 예정 | - | - |
 | 6 | 품질·운영 | 예정 | - | - |
 
@@ -112,6 +112,39 @@ uv run python -m ingestion reading
 
 그다음 위의 `dbt build` 를 실행합니다. 결과는 `marts.fct_reading_daily`(다 읽은 날별 권수와 쪽수)에 있고, 책 제목은 들어가지 않습니다.
 
+### 날씨 받기
+
+위치를 설정하기 전에는 날씨를 받지 않고 나머지만 동작합니다. 쓰려면 `.env` 에 위도와 경도를 **소수 첫째 자리까지만** 직접 적습니다. 저장소, 이슈, AI 대화에는 적지 않습니다.
+
+```dotenv
+LENS_WEATHER_LOCATION=위도,경도
+```
+
+```bash
+uv run python -m ingestion weather
+```
+
+- 약 10km로 반올림한 좌표, 고정된 시작일(2020-01-01), 어제 날짜가 Open-Meteo 서버(해외)로 전송됩니다. 더 자세히 적어도 줄여서 보냅니다. 운동이나 지출 기록은 보내지 않습니다. 좌표는 그 서버의 로그에 남을 수 있습니다.
+- 처음 한 번은 위 명령과 `dbt build` 를 직접 실행합니다. 그 뒤에는 월요일마다 자동으로 받습니다. 위치를 바꿨을 때도 직접 실행하며, 과거 날씨까지 새 위치의 값으로 바뀝니다.
+- **Dagster를 켜 둔 채 `.env` 를 고쳤다면 껐다 켭니다.** 켜져 있는 동안에는 예전 값을 계속 써서, 위치를 지워도 월요일에 옛 위치로 요청합니다.
+- 관측값이 아니라 수치모델이 계산한 값이라 국지적인 비는 실제와 다를 수 있습니다.
+- 결과는 `marts.fct_workout_weather_daily` 에 있습니다. 첫 운동일부터 마지막 운동일까지 쉰 날도 포함해 날짜별 운동량과 날씨를 보여줍니다. 하루 강수량이 1mm 이상이면 `is_wet` 입니다.
+- `data/raw/weather/` 의 응답 파일에는 위치가 들어 있으므로 공유하지 않습니다.
+
+### 환율과 해외 결제 추정
+
+원화 금액이 아직 없는 해외 결제를 환율로 어림합니다. 가입이나 설정은 필요 없고, 요청에 내 정보가 담기지 않습니다.
+
+```bash
+uv run python -m ingestion fx
+```
+
+카드 결과 두 표의 `estimated_krw` 가 추정액입니다. **실제 지출인 `spend_krw` 에는 들어 있지 않습니다.** 거래일이나 그 앞 7일 안의 가장 가까운 유럽중앙은행 환율로 계산하며, 카드사가 청구할 금액과는 다릅니다. 환율이 없어 추정하지 못한 거래는 `unestimated_count` 에 셉니다.
+
+### 외부 요청 끄기
+
+`.env` 에 `LENS_OFFLINE=1` 을 적으면 날씨와 환율을 요청하지 않고 `data/raw/` 에 보관된 응답만 씁니다. 외부로 요청하는 것은 이 두 가지뿐입니다. Dagster가 켜져 있다면 껐다 켜야 적용됩니다.
+
 ### 자동으로 실행하기
 
 Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 수집과 `dbt build` 를 대신 실행합니다.
@@ -121,6 +154,8 @@ Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:
 | `card_refresh` | `data/raw/card/`, 분류 규칙, 카드사 매핑 |
 | `workout_refresh` | `data/inbox/health/`. zip을 지우는 것은 변경으로 보지 않습니다 |
 | `reading_refresh` | `data/raw/reading/`. 파일을 지우면 독서 결과도 비웁니다 |
+| `weather_refresh` | 없음. 월요일에만 실행합니다. 위치가 없으면 건너뜁니다 |
+| `fx_refresh` | 없음. 월요일에만 실행합니다 |
 
 한 소스가 실패해도 다른 소스의 잡은 실행됩니다.
 
@@ -153,12 +188,14 @@ uv run dagster dev
 - 시드, 모델, 파이썬 코드를 고쳤다면 Dagster를 껐다 켠 뒤 Jobs의 `card_refresh` 를 한 번 실행합니다.
 - 큰 파일은 다른 곳에 받은 뒤 `data/raw/` 나 `data/inbox/health/` 로 옮깁니다. 주간 실행과 수동 실행은 복사가 끝나기를 기다리지 않습니다.
 
-실패하면 Mac에 "카드(또는 운동, 독서) 데이터 갱신에 실패했습니다" 알림이 뜹니다. 화면의 Runs에서 실패한 실행을 열어 원인을 봅니다.
+실패하면 Mac에 "카드(또는 운동, 독서, 날씨, 환율) 데이터 갱신에 실패했습니다" 알림이 뜹니다. 화면의 Runs에서 실패한 실행을 열어 원인을 봅니다.
 
 | 원인 | 할 일 |
 | --- | --- |
-| 파일, 폴더, 매핑, 분류 규칙 오류 | 고치면 1~2분 뒤 자동으로 다시 실행됩니다 |
+| 카드, 운동, 독서의 파일, 폴더, 매핑, 분류 규칙 오류 | 고치면 1~2분 뒤 자동으로 다시 실행됩니다 |
 | `DB를 열 수 없음` | 1분 간격으로 3번 더 시도한 뒤의 실패입니다. DB를 연 프로그램을 닫고 Jobs에서 실패한 잡을 다시 실행합니다 |
+| `서버가 응답하지 않음`, `HTTP 5xx` | 인터넷 연결을 확인합니다. 그냥 두면 다음 월요일에 빠진 기간까지 다시 받습니다. 급하면 Jobs에서 실패한 잡을 실행합니다 |
+| `날씨:` 나 `환율:` 로 시작하는 그 밖의 오류, 위치 형식 오류 | 자동으로 다시 실행되지 않습니다. 고친 뒤 Jobs에서 실패한 잡을 실행합니다. "마지막 보관 파일이 손상됨"이면 `data/raw/weather/` 나 `data/raw/fx/` 의 마지막 파일을 치웁니다. 서버의 응답이 틀린 것이면 기다렸다가 다시 실행합니다. 지난 값은 그대로 남아 있습니다 |
 | 독서 파일을 지운 직후의 실패 | 자동으로 다시 실행되지 않습니다. Jobs의 `reading_refresh` 를 실행합니다 |
 | `dbt build 실패` | 실패한 check를 봅니다. 고친 뒤 실패한 잡을 다시 실행합니다 |
 
@@ -208,11 +245,24 @@ mkdir -p data/inbox/health data/raw/reading && uv run python -m zipfile -c data/
 
 **실제 카드를 넣기 전에** `data/raw/card/sample_card/` 와 `data/warehouse/lens.duckdb` 를 지웁니다. 남겨 두면 가짜 지출이 실제 지출과 함께 집계됩니다.
 
+날씨와 환율은 외부에 요청하지 않고 가짜 응답으로 시험할 수 있습니다. 먼저 `.env` 에 `LENS_OFFLINE=1` 을 적습니다.
+
+```bash
+mkdir -p data/raw/weather/open_meteo data/raw/fx/ecb && cp -n tests/fixtures/api/weather.json data/raw/weather/open_meteo/20261219T000000Z.json && uv run python -m zipfile -c data/raw/fx/ecb/20261219T000000Z.zip tests/fixtures/api/eurofxref-hist.csv
+```
+
+`sample_card` 의 12월 해외 거래 1건이 150,000원으로 추정됩니다. **실제로 쓰기 전에** 이 파일 두 개와 `.env` 의 `LENS_OFFLINE=1` 을 지웁니다. 남겨 두면 잡이 성공으로 끝나도 새 값을 받지 않습니다.
+
 ### 테스트
 
 ```bash
 uv run pytest
 ```
+
+## 데이터 출처
+
+- 날씨: [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 하루 단위로 받아 운동 기록과 결합했습니다. Open-Meteo는 Copernicus Climate Change Service(ERA5) 등의 자료를 사용합니다. 비상업 용도로만 무료입니다.
+- 환율: [유럽중앙은행 기준환율](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). 유로 기준값을 원화 기준으로 다시 계산했습니다. 정보 제공용 환율이며 거래에 쓰는 값이 아닙니다.
 
 ## 문서
 
@@ -231,6 +281,7 @@ uv run pytest
 | [docs/qa/stage-2-report.md](docs/qa/stage-2-report.md) | 2단계 완료 기준 검증 결과 |
 | [docs/qa/stage-3-report.md](docs/qa/stage-3-report.md) | 3단계 완료 기준 검증 결과 |
 | [docs/qa/stage-4a-report.md](docs/qa/stage-4a-report.md) | 4단계 중 운동, 독서의 완료 기준 검증 결과 |
+| [docs/qa/stage-4b-report.md](docs/qa/stage-4b-report.md) | 4단계 중 날씨, 환율의 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
 | [.claude/agents/architect.md](.claude/agents/architect.md) | 설계 담당 에이전트 지침 |
 | [.claude/agents/reviewer.md](.claude/agents/reviewer.md) | 검수 담당 에이전트 지침 |

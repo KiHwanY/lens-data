@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Sequence
 from contextlib import suppress
 from datetime import datetime
+from itertools import batched
 from pathlib import Path
 
 import duckdb
@@ -19,6 +20,7 @@ TIMEZONE = "Asia/Seoul"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_PATH = REPO_ROOT / "data" / "warehouse" / "lens.duckdb"
 _INCOMING_VIEW = "_lens_incoming"
+_INSERT_ROWS = 500
 
 
 class LoadError(RuntimeError):
@@ -106,10 +108,12 @@ def sync_table(
     con.execute("BEGIN")
     try:
         con.execute(f"DELETE FROM {table}")
-        if rows:
-            values = ", ".join("?" * (len(rows[0]) + 1))
-            con.executemany(
-                f"INSERT INTO {table} VALUES ({values})", [(*row, loaded_at) for row in rows]
+        # 한 행씩 넣으면 환율 5만 행에 10초가 걸린다.
+        for part in batched(rows, _INSERT_ROWS, strict=False):
+            values = f"({', '.join('?' * (len(part[0]) + 1))})"
+            con.execute(
+                f"INSERT INTO {table} VALUES {', '.join([values] * len(part))}",
+                [value for row in part for value in (*row, loaded_at)],
             )
         con.execute("COMMIT")
     except duckdb.Error:

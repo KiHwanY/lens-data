@@ -1,4 +1,4 @@
-"""수동 실행 진입점: ``uv run python -m ingestion card`` (또는 workout, reading, unclassified)"""
+"""수동 실행 진입점: ``uv run python -m ingestion card``. 나머지 명령은 ``--help`` 로 본다."""
 
 import argparse
 import sys
@@ -9,8 +9,11 @@ from dotenv import find_dotenv, load_dotenv
 
 from ingestion.card import DEFAULT_MAPPING_DIR, DEFAULT_RAW_DIR, IngestResult, ingest_cards
 from ingestion.errors import IngestError, PartialIngestError, describe_unexpected
+from ingestion.fx import FxResult, ingest_fx
+from ingestion.http import OFFLINE_ENV, is_offline
 from ingestion.reading import BOOKS_FILE, READING_FOLDER, ReadingResult, ingest_reading
 from ingestion.unclassified import UnclassifiedMerchant, find_unclassified
+from ingestion.weather import LOCATION_ENV, WeatherResult, ingest_weather
 from ingestion.workout import DEFAULT_INBOX_DIR, WorkoutResult, ingest_workouts
 
 
@@ -25,6 +28,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     workout.add_argument("--inbox-dir", type=Path, default=DEFAULT_INBOX_DIR)
     reading = commands.add_parser("reading", help="독서 기록 CSV를 적재한다")
     reading.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
+    weather = commands.add_parser("weather", help="날씨를 받아 적재한다 (반올림한 위치를 보낸다)")
+    weather.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
+    fx = commands.add_parser("fx", help="환율을 받아 적재한다")
+    fx.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     commands.add_parser(
         "unclassified", help="미분류 거래를 가맹점별로 보여준다 (가맹점명이 화면에 나온다)"
     )
@@ -39,6 +46,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             _report_workouts(ingest_workouts(args.raw_dir, args.inbox_dir))
         elif args.command == "reading":
             _report_reading(ingest_reading(args.raw_dir))
+        elif args.command == "weather":
+            _report_weather(ingest_weather(args.raw_dir))
+        elif args.command == "fx":
+            _report_fx(ingest_fx(args.raw_dir))
         else:
             _report_unclassified(find_unclassified())
     except IngestError as error:
@@ -73,7 +84,8 @@ def _report(result: IngestResult) -> None:
     if result.unknown_folders:
         print(
             f"주의: 원본 폴더에 쓰지 않는 폴더가 {result.unknown_folders}개 있습니다. "
-            "card, category_rules, workout, reading의 이름이 틀리지 않았는지 확인하세요."
+            "card, category_rules, workout, reading, weather, fx의 "
+            "이름이 틀리지 않았는지 확인하세요."
         )
     if result.unconverted:
         print(
@@ -112,6 +124,22 @@ def _report_reading(result: ReadingResult) -> None:
     print(f"독서 기록 {result.rows}줄")
     if result.unread_columns:
         print(f"읽지 않는 열 {result.unread_columns}개")
+
+
+def _report_weather(result: WeatherResult) -> None:
+    if not result.location_set:
+        print(f".env 에 {LOCATION_ENV} 이 없어 날씨를 받지 않았습니다.")
+    _report_received(f"날씨 {result.rows}일", result.saved)
+
+
+def _report_fx(result: FxResult) -> None:
+    _report_received(f"환율 {result.rows}개", result.saved)
+
+
+def _report_received(what: str, saved: bool) -> None:
+    if is_offline():
+        print(f"{OFFLINE_ENV} 이 켜져 있어 외부에 요청하지 않았습니다.")
+    print(f"{what}. " + ("새로 받은 내용을 보관했습니다." if saved else "새로 보관한 응답 없음"))
 
 
 def _report_unclassified(merchants: list[UnclassifiedMerchant]) -> None:

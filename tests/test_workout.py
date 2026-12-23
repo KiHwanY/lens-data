@@ -180,7 +180,7 @@ def test_busy_database_leaves_no_snapshot_so_retry_reports_the_same(
         raise DatabaseBusyError("잠김")
 
     with monkeypatch.context() as patch:
-        patch.setattr("ingestion.workout.open_raw", busy)
+        patch.setattr("ingestion.snapshots.open_raw", busy)
         with pytest.raises(DatabaseBusyError):
             ingest_workouts(place.raw, place.inbox)
     assert len(list(place.kept.iterdir())) == 1

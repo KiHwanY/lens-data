@@ -150,3 +150,52 @@ unit_tests:
         - {session_id: "chain_first", is_duplicate: false}
         - {session_id: "chain_middle", is_duplicate: true}
         - {session_id: "chain_last", is_duplicate: true}
+
+  - name: unit_estimate_uses_previous_business_day
+    description: 원화 금액이 없는 거래만, 거래일이나 그 앞 7일 안의 가장 가까운 환율로 추정한다.
+    model: int_card__transactions_converted
+    given:
+      - input: ref('int_card__transactions_categorized')
+        rows:
+          - {transaction_id: "weekend", _source: "fake", transacted_date: "2026-02-15", category: "기타", spend_krw: null}
+          - {transaction_id: "same_day", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+          - {transaction_id: "seven_days", _source: "fake", transacted_date: "2026-02-23", category: "기타", spend_krw: null}
+          - {transaction_id: "eight_days", _source: "fake", transacted_date: "2026-02-24", category: "기타", spend_krw: null}
+          - {transaction_id: "before_first", _source: "fake", transacted_date: "2026-02-12", category: "기타", spend_krw: null}
+          - {transaction_id: "unknown_currency", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+          - {transaction_id: "refund_positive", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+          - {transaction_id: "refund_negative", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+          - {transaction_id: "already_won", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: 5000}
+          - {transaction_id: "untidy_currency", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+          - {transaction_id: "rounded", _source: "fake", transacted_date: "2026-02-16", category: "기타", spend_krw: null}
+      - input: ref('stg_card__transactions')
+        rows:
+          - {transaction_id: "weekend", _source: "fake", record_type: purchase, transacted_date: "2026-02-15", spend_krw: null, foreign_amount: 80.00, currency: "USD"}
+          - {transaction_id: "same_day", _source: "fake", record_type: purchase, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: 80.00, currency: "USD"}
+          - {transaction_id: "seven_days", _source: "fake", record_type: purchase, transacted_date: "2026-02-23", spend_krw: null, foreign_amount: 1.00, currency: "USD"}
+          - {transaction_id: "eight_days", _source: "fake", record_type: purchase, transacted_date: "2026-02-24", spend_krw: null, foreign_amount: 1.00, currency: "USD"}
+          - {transaction_id: "before_first", _source: "fake", record_type: purchase, transacted_date: "2026-02-12", spend_krw: null, foreign_amount: 1.00, currency: "USD"}
+          - {transaction_id: "unknown_currency", _source: "fake", record_type: purchase, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: 1.00, currency: "XYZ"}
+          - {transaction_id: "refund_positive", _source: "fake", record_type: refund, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: 2.00, currency: "USD"}
+          - {transaction_id: "refund_negative", _source: "fake", record_type: refund, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: -2.00, currency: "USD"}
+          - {transaction_id: "already_won", _source: "fake", record_type: purchase, transacted_date: "2026-02-16", spend_krw: 5000, foreign_amount: 2.00, currency: "USD"}
+          - {transaction_id: "untidy_currency", _source: "fake", record_type: purchase, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: 1.00, currency: " usd "}
+          - {transaction_id: "rounded", _source: "fake", record_type: purchase, transacted_date: "2026-02-16", spend_krw: null, foreign_amount: 100, currency: "JPY"}
+      - input: ref('stg_fx__rates_daily')
+        rows:
+          - {rate_date: "2026-02-13", currency: "USD", krw_per_unit: 1250.0}
+          - {rate_date: "2026-02-16", currency: "USD", krw_per_unit: 1500.0}
+          - {rate_date: "2026-02-16", currency: "JPY", krw_per_unit: 10.006}
+    expect:
+      rows:
+        - {transaction_id: "weekend", estimated_krw: 100000, estimate_rate_date: "2026-02-13"}
+        - {transaction_id: "same_day", estimated_krw: 120000, estimate_rate_date: "2026-02-16"}
+        - {transaction_id: "seven_days", estimated_krw: 1500, estimate_rate_date: "2026-02-16"}
+        - {transaction_id: "eight_days", estimated_krw: null, estimate_rate_date: null}
+        - {transaction_id: "before_first", estimated_krw: null, estimate_rate_date: null}
+        - {transaction_id: "unknown_currency", estimated_krw: null, estimate_rate_date: null}
+        - {transaction_id: "refund_positive", estimated_krw: -3000, estimate_rate_date: "2026-02-16"}
+        - {transaction_id: "refund_negative", estimated_krw: -3000, estimate_rate_date: "2026-02-16"}
+        - {transaction_id: "already_won", estimated_krw: null, estimate_rate_date: null}
+        - {transaction_id: "untidy_currency", estimated_krw: 1500, estimate_rate_date: "2026-02-16"}
+        - {transaction_id: "rounded", estimated_krw: 1001, estimate_rate_date: "2026-02-16"}

@@ -4,7 +4,13 @@ import subprocess
 
 from dagster import DefaultSensorStatus, RunFailureSensorContext, run_failure_sensor
 
-from orchestration.automation import card_refresh, reading_refresh, workout_refresh
+from orchestration.automation import (
+    card_refresh,
+    fx_refresh,
+    reading_refresh,
+    weather_refresh,
+    workout_refresh,
+)
 
 # 값을 끼워 넣지 않는다. 넣어야 하면 문자열로 합치지 말고 on run argv로 넘긴다.
 _SCRIPTS = {
@@ -18,6 +24,14 @@ _SCRIPTS = {
     ),
     "reading_refresh": (
         'display notification "독서 데이터 갱신에 실패했습니다. Dagster에서 원인을 확인하세요." '
+        'with title "Lens"'
+    ),
+    "weather_refresh": (
+        'display notification "날씨 데이터 갱신에 실패했습니다. Dagster에서 원인을 확인하세요." '
+        'with title "Lens"'
+    ),
+    "fx_refresh": (
+        'display notification "환율 데이터 갱신에 실패했습니다. Dagster에서 원인을 확인하세요." '
         'with title "Lens"'
     ),
 }
@@ -34,7 +48,7 @@ def show_notification(job_name: str) -> str | None:
 
 
 @run_failure_sensor(
-    monitored_jobs=[card_refresh, workout_refresh, reading_refresh],
+    monitored_jobs=[card_refresh, workout_refresh, reading_refresh, weather_refresh, fx_refresh],
     default_status=DefaultSensorStatus.RUNNING,
     description="데이터 갱신이 실패하면 Mac에 알린다",
 )

@@ -72,6 +72,42 @@ CREATE TABLE IF NOT EXISTS raw.reading_books (
 )
 """
 
+WEATHER_DAILY = """
+CREATE TABLE IF NOT EXISTS raw.weather_daily (
+    weather_date DATE NOT NULL,
+    temperature_mean_c DECIMAL(6, 2),
+    temperature_max_c DECIMAL(6, 2),
+    temperature_min_c DECIMAL(6, 2),
+    precipitation_mm DECIMAL(6, 2),
+    snowfall_cm DECIMAL(6, 2),
+    _source VARCHAR NOT NULL,
+    _source_file VARCHAR NOT NULL,
+    _source_file_hash VARCHAR NOT NULL,
+    _loaded_at TIMESTAMPTZ NOT NULL
+)
+"""
+
+FX_RATES_DAILY = """
+CREATE TABLE IF NOT EXISTS raw.fx_rates_daily (
+    rate_date DATE NOT NULL,
+    currency VARCHAR NOT NULL,
+    units_per_eur DECIMAL(18, 6) NOT NULL,
+    _source VARCHAR NOT NULL,
+    _source_file VARCHAR NOT NULL,
+    _source_file_hash VARCHAR NOT NULL,
+    _loaded_at TIMESTAMPTZ NOT NULL
+)
+"""
+
+ALL_TABLES = (
+    CARD_TRANSACTIONS,
+    CARD_CATEGORY_RULES,
+    WORKOUT_SESSIONS,
+    READING_BOOKS,
+    WEATHER_DAILY,
+    FX_RATES_DAILY,
+)
+
 
 def open_raw() -> duckdb.DuckDBPyConnection:
     """쓰기로 DB를 열고 raw 표를 모두 준비한다."""
@@ -83,7 +119,7 @@ def open_raw() -> duckdb.DuckDBPyConnection:
         raise DatabaseBusyError("DB를 열 수 없음. 다른 프로그램이 사용 중일 수 있음") from None
     try:
         con.execute("CREATE SCHEMA IF NOT EXISTS raw")
-        for statement in (CARD_TRANSACTIONS, CARD_CATEGORY_RULES, WORKOUT_SESSIONS, READING_BOOKS):
+        for statement in ALL_TABLES:
             con.execute(statement)
     except duckdb.Error as error:
         con.close()

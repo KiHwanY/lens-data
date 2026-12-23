@@ -9,13 +9,10 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import duckdb
-
 from ingestion import snapshots, warehouse
 from ingestion.csv_files import visible_entries
 from ingestion.errors import IngestError
 from ingestion.health_export import LABEL, RawExport, RawWorkout, read_export
-from ingestion.raw_tables import open_raw
 
 DEFAULT_INBOX_DIR = warehouse.REPO_ROOT / "data" / "inbox" / "health"
 SNAPSHOT_FOLDER = Path("workout") / "apple_health"
@@ -100,18 +97,30 @@ def ingest_workouts(raw_dir: Path, inbox_dir: Path) -> WorkoutResult:
             if current is not None:
                 _reject_older(new, current)
                 removed = len({w.key for w in current.workouts} - {w.key for w in new.workouts})
-    # DB를 먼저 연다. 잠겨 있으면 보관 파일도 남기지 않아, 재시도가 처음과 같은 결과를 알린다.
-    con = open_raw()
-    try:
-        if new is not None:
-            path = snapshots.save(folder, _dump(new), "json", now, LABEL)
-            current = new
-        warehouse.sync_table(con, "raw.workout_sessions", _rows(path, current), now)
-    except duckdb.Error as error:
-        raise IngestError(f"DB 작업 실패 ({type(error).__name__})") from None
-    finally:
-        con.close()
+    if new is not None:
+        current = new
     workouts = [] if current is None else current.workouts
+    snapshots.store(
+        "raw.workout_sessions",
+        [
+            (
+                item.activity_type,
+                item.started_at,
+                item.ended_at,
+                item.duration_seconds,
+                item.distance_m,
+                item.recorder_key,
+            )
+            for item in workouts
+        ],
+        source="apple_health",
+        folder=folder,
+        current=path,
+        content=None if new is None else _dump(new),
+        suffix="json",
+        now=now,
+        label=LABEL,
+    )
     return WorkoutResult(
         rows=len(workouts),
         with_distance=sum(workout.distance_m is not None for workout in workouts),
@@ -283,23 +292,3 @@ def _load(path: Path) -> Snapshot:
         )
     except (OSError, ValueError, KeyError, TypeError):
         raise IngestError(f"{LABEL}: 마지막 보관 파일을 읽을 수 없음") from None
-
-
-def _rows(path: Path | None, snapshot: Snapshot | None) -> list[tuple[object, ...]]:
-    if path is None or snapshot is None:
-        return []
-    sha256 = _hash(path)
-    return [
-        (
-            item.activity_type,
-            item.started_at,
-            item.ended_at,
-            item.duration_seconds,
-            item.distance_m,
-            item.recorder_key,
-            "apple_health",
-            path.name,
-            sha256,
-        )
-        for item in snapshot.workouts
-    ]

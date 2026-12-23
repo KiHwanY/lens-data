@@ -23,6 +23,12 @@ models:
       - name: unconverted_count
         description: 원화 금액이 없어 합계에서 빠진 거래 수. 0보다 크면 지출이 실제보다 적다
         data_tests: [not_null]
+      - name: estimated_krw
+        description: 원화 금액이 없는 거래의 추정 합(원). spend_krw에 들어 있지 않으며 청구액과 다르다. 없으면 0
+        data_tests: [not_null]
+      - name: unestimated_count
+        description: unconverted_count 중 환율이 없어 추정도 못 한 거래 수
+        data_tests: [not_null]
       - name: _loaded_at
         description: 포함된 거래의 가장 늦은 수집 시각
         data_tests: [not_null]
@@ -58,6 +64,12 @@ models:
         data_tests: [not_null]
       - name: unconverted_count
         description: 원화 금액이 없어 합계에서 빠진 거래 수
+        data_tests: [not_null]
+      - name: estimated_krw
+        description: 원화 금액이 없는 거래의 추정 합(원). spend_krw에 들어 있지 않으며 청구액과 다르다. 없으면 0
+        data_tests: [not_null]
+      - name: unestimated_count
+        description: unconverted_count 중 환율이 없어 추정도 못 한 거래 수
         data_tests: [not_null]
       - name: _loaded_at
         description: 포함된 거래의 가장 늦은 수집 시각
@@ -117,4 +129,35 @@ models:
         data_tests: [not_null]
       - name: _loaded_at
         description: 포함된 기록의 가장 늦은 수집 시각
+        data_tests: [not_null]
+
+  - name: fct_workout_weather_daily
+    description: >
+      날짜별 전체 운동량과 그날의 날씨. 첫 운동일부터 마지막 운동일까지 쉰 날도 있다.
+      날씨는 하루 값이라 운동한 시각의 날씨가 아니며, 관계가 보여도 원인은 아니다.
+    columns:
+      - name: workout_date
+        description: KST 날짜
+        data_tests: [unique, not_null]
+      - name: session_count
+        description: 중복을 뺀 운동 횟수. 쉰 날은 0
+        data_tests: [not_null]
+      - name: duration_seconds
+        description: 운동 시간의 합(초). 쉰 날은 0
+        data_tests: [not_null]
+      - name: distance_m
+        description: 아는 거리의 합(m). 쉰 날은 0, 운동했지만 모두 모르면 NULL
+      - name: temperature_mean_c
+        description: 하루 평균 기온(°C). 날씨가 없으면 NULL
+      - name: precipitation_mm
+        description: 하루 강수량(mm). 날씨가 없으면 NULL
+      - name: is_wet
+        description: 강수량이 1.0mm 이상인지. 강수량이 없으면 NULL
+      - name: _source
+        description: 항상 apple_health
+        data_tests: [not_null]
+      - name: _weather_source
+        description: open_meteo. 날씨가 없으면 NULL
+      - name: _loaded_at
+        description: 운동 전체와 그날 날씨의 수집 시각 중 늦은 것
         data_tests: [not_null]

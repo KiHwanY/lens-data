@@ -1,4 +1,4 @@
-"""소스마다 잡, 파일 감지 센서, 주간 스케줄을 하나씩 만든다.
+"""소스마다 잡과 주간 스케줄을, 사용자가 파일을 넣는 소스에는 파일 감지 센서도 만든다.
 
 한 소스의 수집이 실패해도 다른 소스의 잡은 돈다.
 """
@@ -26,10 +26,17 @@ from dagster import (
     sensor,
 )
 
-from ingestion import card, workout
+from ingestion import card, weather, workout
 from ingestion.category_rules import RULES_FOLDER
 from ingestion.reading import READING_FOLDER
-from orchestration.assets import dbt_build, ingest_card, ingest_reading, ingest_workout
+from orchestration.assets import (
+    dbt_build,
+    ingest_card,
+    ingest_fx,
+    ingest_reading,
+    ingest_weather,
+    ingest_workout,
+)
 
 if TYPE_CHECKING:
     # 공개 이름이 없어 타입 검사에만 쓴다.
@@ -41,6 +48,7 @@ CARD_FOLDER = "card"
 NO_CARD_FILES = "카드 파일 없음"
 NO_EXPORT = "건강 데이터 내보내기 없음"
 NO_BOOKS = "독서 기록 없음"
+NO_LOCATION = "날씨를 받을 위치가 설정되지 않음"
 # 비어 있는 것도 상태로 보는 소스의 지문
 EMPTIED = "empty"
 UNREADABLE = "원본 폴더를 읽는 중에 바뀜. 다음에 다시 확인"
@@ -61,6 +69,8 @@ def _refresh_job(
 card_refresh = _refresh_job("card", ingest_card, "카드 파일을")
 workout_refresh = _refresh_job("workout", ingest_workout, "운동 기록을")
 reading_refresh = _refresh_job("reading", ingest_reading, "독서 기록을")
+weather_refresh = _refresh_job("weather", ingest_weather, "날씨를")
+fx_refresh = _refresh_job("fx", ingest_fx, "환율을")
 
 
 def card_fingerprint(raw_dir: Path, mapping_dir: Path) -> str | None:
@@ -163,7 +173,7 @@ def _read_cursor(cursor: str | None) -> dict[str, str | None]:
 
 
 def _weekly(
-    job: "UnresolvedAssetJobDefinition", has_input: Callable[[], bool], nothing: str
+    job: "UnresolvedAssetJobDefinition", has_input: Callable[[], bool], nothing: str = ""
 ) -> ScheduleDefinition:
     @schedule(
         name=f"weekly_{job.name}",
@@ -203,6 +213,11 @@ def _has_workouts() -> bool:
     return _workout_state() is not None or bool(_entries(snapshots))
 
 
+def _has_weather() -> bool:
+    stored = card.DEFAULT_RAW_DIR / weather.SNAPSHOT_FOLDER
+    return weather.is_configured() or bool(_entries(stored))
+
+
 card_files_changed = _file_sensor(
     "card_files_changed",
     card_refresh,
@@ -228,3 +243,6 @@ reading_files_changed = _file_sensor(
 weekly_card_refresh = _weekly(card_refresh, lambda: _card_state() is not None, NO_CARD_FILES)
 weekly_workout_refresh = _weekly(workout_refresh, _has_workouts, NO_EXPORT)
 weekly_reading_refresh = _weekly(reading_refresh, lambda: _reading_state() != EMPTIED, NO_BOOKS)
+weekly_weather_refresh = _weekly(weather_refresh, _has_weather, NO_LOCATION)
+# 카드만 써도 추정에 필요하므로 건너뛰지 않는다.
+weekly_fx_refresh = _weekly(fx_refresh, lambda: True)

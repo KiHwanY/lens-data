@@ -4,6 +4,8 @@ version = "0.0.0"
 description = "내 생활 데이터를 모아 매주 자동 리포트를 만드는 개인 데이터 플랫폼"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    # uv가 설치한 Python은 macOS의 인증서 목록을 찾지 못한다.
+    "certifi>=2026.11.20",
     "dagster>=1.13.35,<2",
     "dagster-dbt>=0.29.35,<1",
     "dagster-webserver>=1.13.35,<2",

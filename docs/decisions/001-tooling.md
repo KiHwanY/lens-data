@@ -185,6 +185,11 @@ uv run dbt build --project-dir transform --profiles-dir transform
 - 가짜로 만든 1GB XML을 8초에, 최대 메모리 26MB로 읽었다 **[확인: 실행]**. Expat 버전은 2.11.0이다.
 - `DOCTYPE` 은 해석하지 않고 잘라내므로 엔티티 공격이 생길 수 없다.
 
+### HTTP: 표준 라이브러리 `urllib` (4단계)
+
+- 주 1회 GET 두 번뿐이라 `httpx` 나 `requests` 를 더하지 않는다. `httpx` 는 요청 주소를 INFO 로그에 남기는데, 날씨 주소에는 위치가 있다.
+- uv가 설치한 Python은 macOS의 인증서 목록을 찾지 못해 검증에 실패했다 **[확인: 실행]**. 이미 `uv.lock` 에 있던 `certifi` 를 직접 의존성으로 선언해 그 목록을 쓴다. 검증은 끄지 않는다. 새로 설치되는 패키지는 없다.
+
 ## 7. 구현 단계 검증 항목
 
 실제 설치로만 확인된다. V1~V7은 2026-12-22 0단계 구현에서 확인했다.

@@ -1,14 +1,17 @@
 """Dagster 잡, 센서, 스케줄, 알림. daemon과 실제 알림 없이 가짜 데이터로만 확인한다."""
 
 import importlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import urllib.error
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -34,7 +37,7 @@ from dagster import (
 from dagster._serdes import serialize_value
 from dagster_dbt import DbtCliResource
 
-from ingestion import card, warehouse, workout
+from ingestion import card, warehouse, weather, workout
 from ingestion.errors import DatabaseBusyError, IngestError, PartialIngestError
 
 FIXTURES = warehouse.REPO_ROOT / "tests" / "fixtures"
@@ -118,9 +121,9 @@ def test_job_builds_everything_and_is_idempotent(
 ) -> None:
     first = refresh(lens, instance)
     assert first.success
-    assert len(first.get_asset_materialization_events()) == 14
+    assert len(first.get_asset_materialization_events()) == 18
     checks = first.get_asset_check_evaluations()
-    assert len(checks) == 97
+    assert len(checks) == 125
     assert all(check.passed for check in checks)
     assert query(TOTALS) == [(32, 17, 550_900)]
     text = stored(instance, first.run_id)
@@ -294,7 +297,9 @@ def test_only_recoverable_failures_are_retried(
         except ValueError:
             raise error  # noqa: B904  원인 예외가 저장되지 않는지 확인한다
 
-    assert lens.assets.ingest_card.op.retry_policy == RetryPolicy(max_retries=3, delay=60)
+    for source in ("card", "workout", "reading", "weather", "fx"):
+        ingest = getattr(lens.assets, f"ingest_{source}")
+        assert ingest.op.retry_policy == RetryPolicy(max_retries=3, delay=60)
     monkeypatch.setattr(RetryPolicy, "calculate_delay", lambda *_: 0)
     monkeypatch.setattr(card, "ingest_cards", fail)
     result = refresh(lens, instance)
@@ -540,7 +545,14 @@ def test_notification_is_fixed_text_and_never_raises(
 
 
 @pytest.mark.parametrize(
-    ("source", "word"), [("card", "카드"), ("workout", "운동"), ("reading", "독서")]
+    ("source", "word"),
+    [
+        ("card", "카드"),
+        ("workout", "운동"),
+        ("reading", "독서"),
+        ("weather", "날씨"),
+        ("fx", "환율"),
+    ],
 )
 def test_failed_run_notifies(
     lens: Any,
@@ -553,6 +565,9 @@ def test_failed_run_notifies(
     (raw / "card/fake_a/2026-03.csv").write_text("비밀가게\n", encoding="utf-8")
     (raw / "reading/비밀제목.csv").touch()
     (raw.parent / "inbox" / "김가짜.zip").write_text("7777777", encoding="utf-8")
+    for folder in ("weather/open_meteo", "fx/ecb"):
+        (raw / folder).mkdir(parents=True)
+        (raw / folder / "20261219T000000Z.zip").write_text("7777777", encoding="utf-8")
     result = refresh(lens, instance, source)
     assert not result.success
     calls: list[tuple[str, ...]] = []
@@ -576,7 +591,7 @@ def test_failed_run_notifies(
 
 def test_every_job_is_watched_and_runs_in_one_process(lens: Any) -> None:
     repository = lens.definitions.defs.get_repository_def()
-    jobs = {"card_refresh", "workout_refresh", "reading_refresh"}
+    jobs = {f"{source}_refresh" for source in ("card", "workout", "reading", "weather", "fx")}
     # 대상 잡을 지정하지 않으면 다른 잡의 실패에도 알린다.
     assert {job.name for job in lens.alerts.notify_on_failure._monitored_jobs} == jobs
     assert set(lens.alerts._SCRIPTS) == jobs
@@ -590,8 +605,8 @@ def test_other_sources_run_when_one_is_broken(
     export = add_export(raw)
     good = refresh(lens, instance, "workout")
     assert good.success
-    assert len(good.get_asset_materialization_events()) == 13
-    assert len(good.get_asset_check_evaluations()) == 97
+    assert len(good.get_asset_materialization_events()) == 17
+    assert len(good.get_asset_check_evaluations()) == 125
     [event] = good.asset_materializations_for_node("raw__workout_sessions")
     assert {name: item.value for name, item in event.metadata.items()} == {
         "rows": 6,
@@ -614,6 +629,90 @@ def test_other_sources_run_when_one_is_broken(
     assert "zip 파일이 아니거나 손상됨" in text
     for value in ("1900-01-02", "가짜혈액형", "7777777", "김가짜", "Apple Watch", "가짜러닝앱"):
         assert value not in text
+
+
+def add_responses(raw: Path) -> None:
+    (raw / "weather/open_meteo").mkdir(parents=True)
+    (raw / "fx/ecb").mkdir(parents=True)
+    shutil.copy(FIXTURES / "api/weather.json", raw / "weather/open_meteo" / "20261219T000000Z.json")
+    with zipfile.ZipFile(raw / "fx/ecb/20261219T000000Z.zip", "w") as archive:
+        archive.write(FIXTURES / "api/eurofxref-hist.csv", "eurofxref-hist.csv")
+
+
+ESTIMATED = "SELECT sum(spend_krw), sum(estimated_krw) FROM marts.fct_card_spending_monthly"
+
+
+def test_api_jobs_do_not_block_the_card_job(
+    lens: Any, raw: Path, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LENS_OFFLINE", "1")
+    add_responses(raw)
+    assert refresh(lens, instance).success
+    result = refresh(lens, instance, "fx")
+    assert result.success
+    assert len(result.get_asset_materialization_events()) == 17
+    assert len(result.get_asset_check_evaluations()) == 125
+    [event] = result.asset_materializations_for_node("raw__fx_rates_daily")
+    assert {name: item.value for name, item in event.metadata.items()} == {
+        "rows": 14,
+        "saved": 0,
+        "offline": 1,
+    }
+    assert query(ESTIMATED) == [(550_900, 100_000)]
+
+    (raw / "fx/ecb/20261220T000000Z.zip").write_text("깨짐", encoding="utf-8")
+    broken = refresh(lens, instance, "fx")
+    assert not broken.success
+    assert count(instance, broken.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == 0
+    assert refresh(lens, instance).success
+    assert query(ESTIMATED) == [(550_900, 100_000)]
+
+
+def unavailable(url: str) -> tuple[int, str | None, bytes]:
+    raise TimeoutError(url)
+
+
+def server_error(url: str) -> tuple[int, str | None, bytes]:
+    raise urllib.error.HTTPError(url, 503, url, Message(), io.BytesIO(url.encode()))
+
+
+def bad_request(url: str) -> tuple[int, str | None, bytes]:
+    raise urllib.error.HTTPError(url, 400, url, Message(), io.BytesIO(url.encode()))
+
+
+@pytest.mark.parametrize(
+    ("request_", "message", "retried"),
+    [
+        (unavailable, "날씨: 서버가 응답하지 않음", True),
+        (server_error, "날씨: HTTP 503", True),
+        (bad_request, "날씨: HTTP 400", False),
+    ],
+)
+def test_failed_weather_request_hides_location_and_retries_only_when_useful(
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    request_: object,
+    message: str,
+    retried: bool,
+) -> None:
+    monkeypatch.setenv("LENS_WEATHER_LOCATION", "12.3456,98.7654")
+    monkeypatch.setattr("ingestion.http._request", request_)
+    # 1분씩 기다리지 않도록 정책은 그대로 두고 재시도할 실패인지만 본다.
+    with pytest.raises(Failure) as caught:
+        lens.assets._guarded(lambda: weather.ingest_weather(raw))
+    assert (caught.value.allow_retries is not False) == retried
+    monkeypatch.setattr("orchestration.assets.SourceUnavailableError", ZeroDivisionError)
+    result = refresh(lens, instance, "weather")
+    assert not result.success
+    output = capfd.readouterr()
+    text = stored(instance, result.run_id) + output.out + output.err
+    assert message in text
+    for secret in ("12.3456", "98.7654", "98.8", "latitude", "open-meteo.com"):
+        assert secret not in text
+    assert not (raw / "weather").exists()
 
 
 def test_reading_job_keeps_titles_out_of_dagster(
@@ -680,7 +779,9 @@ def test_reading_sensor_runs_once_after_the_file_is_deleted(lens: Any, raw: Path
     assert isinstance(result, SkipReason)
 
 
-def test_new_schedules_skip_only_without_input(lens: Any, raw: Path) -> None:
+def test_new_schedules_skip_only_without_input(
+    lens: Any, raw: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def weekly(source: str) -> object:
         schedule = getattr(lens.automation, f"weekly_{source}_refresh")
         assert schedule.cron_schedule == "0 8 * * 1"
@@ -693,6 +794,16 @@ def test_new_schedules_skip_only_without_input(lens: Any, raw: Path) -> None:
     workout.ingest_workouts(raw, raw.parent / "inbox")
     export.unlink()
     assert isinstance(weekly("workout"), RunRequest)
+
+    assert isinstance(weekly("fx"), RunRequest)
+    skipped = weekly("weather")
+    assert isinstance(skipped, SkipReason)
+    assert skipped.skip_message == "날씨를 받을 위치가 설정되지 않음"
+    monkeypatch.setenv("LENS_WEATHER_LOCATION", "12.3456,98.7654")
+    assert isinstance(weekly("weather"), RunRequest)
+    monkeypatch.delenv("LENS_WEATHER_LOCATION")
+    add_responses(raw)
+    assert isinstance(weekly("weather"), RunRequest)
 
     assert isinstance(weekly("reading"), RunRequest)
     (raw / "reading/books.csv").unlink()
