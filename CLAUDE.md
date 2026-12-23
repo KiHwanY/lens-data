@@ -9,7 +9,7 @@
   1. 카드/은행 거래내역 CSV (사용자가 `data/raw/` 에 수동으로 넣음)
   2. Apple 건강 내보내기 zip(XML). 운동 요약만 읽는다
   3. 독서 기록 (직접 관리하는 CSV)
-  4. 공공 API: 날씨(기상청 또는 Open-Meteo), 환율
+  4. 공개 API: 날씨(Open-Meteo), 환율(유럽중앙은행)
 - 최종 산출물: 매주 월요일 자동 생성되는 리포트 사이트 (지출 추이, 카테고리별 소비, 운동량과 날씨 상관관계, 독서 통계)
 - 전체 설계와 로드맵: `docs/architecture.md` / 단계별 설계: `docs/stages/stage-N.md`
 
@@ -88,7 +88,8 @@ docs/
 - 실제 개인 데이터를 커밋·로그·테스트 픽스처·문서에 넣지 않는다.
 - 테스트는 가짜 샘플 데이터(`tests/fixtures/`)만 사용한다.
 - 카드번호·계좌번호 같은 식별 정보는 staging 단계에서 마스킹 또는 제거한다.
-- API 키는 `.env` 로만 관리하고, `.env.example` 에는 키 이름만 적는다.
+- API 키와 위치(`LENS_WEATHER_LOCATION`)는 `.env` 로만 관리하고, `.env.example` 에는 키 이름만 적는다.
+- QA는 `LENS_OFFLINE=1` 로 실행한다. 실제 요청을 확인하는 기준에서만 끄고, 좌표는 외국의 공개 도시를 쓴다.
 
 ## 자주 쓰는 명령
 
@@ -101,6 +102,8 @@ uv run mypy
 uv run python -m ingestion card        # 카드 CSV 수집. dbt보다 먼저 실행
 uv run python -m ingestion workout     # 임시 보관함의 건강 zip에서 운동만 수집
 uv run python -m ingestion reading     # 독서 CSV 수집
+uv run python -m ingestion weather     # 날씨 수집. 반올림한 위치를 외부로 보낸다
+uv run python -m ingestion fx          # 환율 수집
 uv run dagster dev                     # 켜면 data/raw 를 바로 수집한다. 사용자가 직접 실행
 uv run dagster job execute -m orchestration.definitions -j card_refresh   # 수집과 dbt build를 한 번 실행
 uv run dbt build --project-dir transform --profiles-dir transform
