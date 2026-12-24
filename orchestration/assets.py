@@ -4,6 +4,7 @@ Dagster는 예외 메시지와 메타데이터를 저장한다. 값이 들어갈
 """
 
 import os
+import shutil
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -44,6 +45,7 @@ REPORT_MARTS = (
     "fct_workout_daily",
     "fct_workout_weather_daily",
     "fct_reading_daily",
+    "fct_api_freshness",
 )
 # 다시 실행하면 해결되는 실패만 재시도한다. 나머지는 _guarded가 재시도를 끈다.
 RETRY = RetryPolicy(max_retries=3, delay=60)
@@ -188,6 +190,13 @@ def dbt_build(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[A
             f"transform/target/{invocation.target_path.name}/dbt.log 를 확인",
             allow_retries=False,
         )
+    _remove_output(invocation.target_path)
+
+
+def _remove_output(folder: Path) -> None:
+    """성공한 실행의 산출물을 지운다. 실행마다 약 9MB씩 쌓인다. 실패한 것은 원인을 보게 둔다."""
+    if folder.name.startswith("dbt_build-"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @asset(

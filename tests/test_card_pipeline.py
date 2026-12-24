@@ -153,7 +153,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(warehouse.DUCKDB_PATH_ENV, str(path))
         assert ingest() == 0
-        assert "PASS=157 WARN=0 ERROR=0 SKIP=0" in dbt_build(work)
+        assert "PASS=163 WARN=0 ERROR=0 SKIP=0" in dbt_build(work)
         yield path
 
 
@@ -345,7 +345,7 @@ def test_edge_cases_in_staging(db: Path, tmp_path: Path) -> None:
     assert ingest(raw, mappings) == 0
     output = dbt_build(tmp_path)
     # 금액 충돌 1건과 규칙이 없는 미분류
-    assert "PASS=155 WARN=2 ERROR=0 SKIP=0" in output
+    assert "PASS=161 WARN=2 ERROR=0 SKIP=0" in output
 
     assert query(
         "SELECT merchant_name, spend_krw FROM staging.stg_card__transactions "
@@ -371,7 +371,7 @@ def test_sample_card_runs_with_registered_mappings(
     assert ingest(FIXTURES / "sample", DEFAULT_MAPPING_DIR) == 0
     assert "개인 분류 규칙 파일 없음" in capsys.readouterr().out
     output = dbt_build(tmp_path)
-    assert "PASS=156 WARN=1 ERROR=0 SKIP=0" in output
+    assert "PASS=162 WARN=1 ERROR=0 SKIP=0" in output
     assert "FAKE BOOKS" not in output
     assert "FAKE BOOKS" not in (tmp_path / "logs" / "dbt.log").read_text(encoding="utf-8")
     assert sample_categories() == EXPECTED_SAMPLE
@@ -398,7 +398,7 @@ def test_personal_rules_can_be_added_and_removed(db: Path, tmp_path: Path) -> No
         encoding="utf-8",
     )
     assert ingest(raw, DEFAULT_MAPPING_DIR) == 0
-    assert "PASS=157 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    assert "PASS=163 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
     expected = {key: value for key, value in EXPECTED_SAMPLE.items() if key[1] != "미분류"}
     expected[NOV, "문화·여가"] = (76_450, 0)
     expected[DEC, "여행"] = (200_000, 1)
@@ -414,7 +414,7 @@ def test_personal_rules_can_be_added_and_removed(db: Path, tmp_path: Path) -> No
 def test_without_rules_total_is_kept_as_unclassified(db: Path, tmp_path: Path) -> None:
     shutil.copytree(RAW / "card", tmp_path / "raw" / "card")
     assert ingest(tmp_path / "raw") == 0
-    assert "PASS=156 WARN=1 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    assert "PASS=162 WARN=1 ERROR=0 SKIP=0" in dbt_build(tmp_path)
     rows = categories()
     assert len(rows) == 11
     assert [(row[0], row[1], row[3], row[4]) for row in rows if row[2] == "미분류"] == [
@@ -497,7 +497,7 @@ def test_build_without_ingestion_fails_and_empty_raw_succeeds(db: Path, tmp_path
     with pytest.raises(AssertionError, match="ERROR=6"):
         dbt_build(tmp_path)
     open_raw().close()
-    assert "PASS=157 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
+    assert "PASS=163 WARN=0 ERROR=0 SKIP=0" in dbt_build(tmp_path)
     assert mart() == []
 
 

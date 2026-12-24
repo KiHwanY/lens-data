@@ -1,7 +1,7 @@
 """카드 파일 읽기와 변환 규칙. 임시 폴더의 가짜 파일만 쓴다."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -204,3 +204,12 @@ def test_cancelled_amount_must_agree_with_status(
     else:
         with pytest.raises(IngestError, match="2행 취소금액"):
             run()
+
+
+def test_only_one_day_ahead_is_allowed(parse: Parse, monkeypatch: pytest.MonkeyPatch) -> None:
+    # UTC로는 2월 28일이지만 KST로는 3월 1일이다.
+    monkeypatch.setitem(globals(), "LOADED_AT", datetime(2026, 2, 28, 15, 0, tzinfo=UTC))
+    assert parse("2026-03-02,가짜마트,1500,,,").height == 1
+    with pytest.raises(IngestError) as caught:
+        parse("2026-03-02,가짜마트,1500,,,\n2026-03-03,비밀가게,1500,,,")
+    assert caught.value.messages == ["fake/2026-01.csv: 3행 날짜 - 미래 날짜"]

@@ -121,11 +121,13 @@ def test_job_builds_everything_and_is_idempotent(
 ) -> None:
     first = refresh(lens, instance)
     assert first.success
-    assert len(first.get_asset_materialization_events()) == 20
+    assert len(first.get_asset_materialization_events()) == 21
     checks = first.get_asset_check_evaluations()
-    assert len(checks) == 136
+    assert len(checks) == 141
     assert all(check.passed for check in checks)
     assert query(TOTALS) == [(32, 17, 550_900)]
+    # 성공한 실행의 dbt 산출물은 남기지 않는다.
+    assert not list((raw.parent / "target").glob("dbt_build-*"))
     text = stored(instance, first.run_id)
     # 저장된 글을 실제로 찾을 수 있는지 먼저 확인한다.
     assert "카드사 공통" in text or "fct_card_spending_monthly" in text
@@ -214,6 +216,7 @@ def test_dbt_runtime_error_is_not_stored(
     # 값이 든 오류가 실제로 났는지 dbt 로그로 먼저 확인한다. 한글은 이스케이프되어 있다.
     logs = [path.read_text(encoding="utf-8") for path in tmp_path.rglob("dbt.log")]
     assert any("Conversion Error" in log and "7777777" in log for log in logs)
+    assert len(list((tmp_path / "target").glob("dbt_build-*/dbt.log"))) == 1
     text = stored(instance, result.run_id)
     assert "dbt build 실패" in text
     assert not [secret for secret in SECRETS if secret in text]
@@ -605,8 +608,8 @@ def test_other_sources_run_when_one_is_broken(
     export = add_export(raw)
     good = refresh(lens, instance, "workout")
     assert good.success
-    assert len(good.get_asset_materialization_events()) == 19
-    assert len(good.get_asset_check_evaluations()) == 136
+    assert len(good.get_asset_materialization_events()) == 20
+    assert len(good.get_asset_check_evaluations()) == 141
     [event] = good.asset_materializations_for_node("raw__workout_sessions")
     assert {name: item.value for name, item in event.metadata.items()} == {
         "rows": 6,
@@ -650,8 +653,8 @@ def test_api_jobs_do_not_block_the_card_job(
     assert refresh(lens, instance).success
     result = refresh(lens, instance, "fx")
     assert result.success
-    assert len(result.get_asset_materialization_events()) == 19
-    assert len(result.get_asset_check_evaluations()) == 136
+    assert len(result.get_asset_materialization_events()) == 20
+    assert len(result.get_asset_check_evaluations()) == 141
     [event] = result.asset_materializations_for_node("raw__fx_rates_daily")
     assert {name: item.value for name, item in event.metadata.items()} == {
         "rows": 14,
@@ -920,7 +923,16 @@ def test_failed_report_is_retried_only_when_useful(
     assert not result.success
     assert count(instance, result.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == retries
     # 데이터는 이미 갱신됐다.
-    assert count(instance, result.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 19
+    assert count(instance, result.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 20
     text = stored(instance, result.run_id)
     assert expected in text
     assert not [secret for secret in SECRETS if secret in text]
+
+
+def test_only_dbt_output_folders_are_removed(lens: Any, tmp_path: Path) -> None:
+    for name in ("dbt_build-1234567-abcdefg", "target"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "dbt.log").touch()
+        lens.assets._remove_output(tmp_path / name)
+    lens.assets._remove_output(tmp_path / "dbt_build-gone")
+    assert [path.name for path in tmp_path.iterdir()] == ["target"]

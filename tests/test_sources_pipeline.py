@@ -91,7 +91,7 @@ def test_marts_match_hand_calculation_and_hide_values(raw: Path, tmp_path: Path)
     add_responses(raw)
     ingest(raw)
     output = build(tmp_path)
-    assert "PASS=157 WARN=0 ERROR=0 SKIP=0" in output
+    assert "PASS=163 WARN=0 ERROR=0 SKIP=0" in output
     # 손으로 더한 값 (docs/stages/stage-4.md)
     assert query(WORKOUTS) == [
         (date(2026, 1, 5), "근력", 1, 2_700, None, 0),
@@ -143,7 +143,7 @@ def test_marts_match_hand_calculation_and_hide_values(raw: Path, tmp_path: Path)
 def test_sources_without_data_do_not_break_the_build(raw: Path, tmp_path: Path) -> None:
     shutil.rmtree(raw / "reading")
     ingest(raw)
-    assert "PASS=157 WARN=0 ERROR=0 SKIP=0" in build(tmp_path)
+    assert "PASS=163 WARN=0 ERROR=0 SKIP=0" in build(tmp_path)
     assert query(WORKOUTS) == []
     assert query(BOOKS) == []
     assert query("SELECT * FROM marts.fct_workout_weather_daily") == []

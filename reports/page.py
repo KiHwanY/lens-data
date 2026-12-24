@@ -2,7 +2,7 @@
 
 import os
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -20,16 +20,18 @@ _WEEKDAYS = "월화수목금토일"
 
 def write_latest() -> Path:
     """마지막으로 끝난 주의 리포트로 바꾼다."""
-    return _write(LATEST, weekly.last_finished_monday())
+    monday = weekly.last_finished_monday()
+    # 다음 주가 끝난 다음 날에 나온다. 지금 시각을 쓰지 않아 같은 데이터면 파일도 같다.
+    return _write(LATEST, monday, following=monday + timedelta(weeks=2))
 
 
 def write_week(monday: date) -> Path:
     return _write(f"week-{monday.isoformat()}.html", monday)
 
 
-def _write(name: str, monday: date) -> Path:
+def _write(name: str, monday: date, following: date | None = None) -> Path:
     """다 만든 뒤에 한 번에 바꾼다. 실패하면 지난 리포트가 그대로 남는다."""
-    content = render(weekly.build(monday)).encode()
+    content = render(weekly.build(monday), following).encode()
     target = OUTPUT_DIR / name
     try:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,7 +47,8 @@ def _write(name: str, monday: date) -> Path:
     return target
 
 
-def render(report: Report) -> str:
+def render(report: Report, following: date | None = None) -> str:
+    """``following`` 은 다음 리포트가 나오는 날. 지난 주를 다시 만들 때는 없다."""
     environment = Environment(
         loader=FileSystemLoader(_TEMPLATES),
         autoescape=True,
@@ -57,6 +60,7 @@ def render(report: Report) -> str:
     year = report.sunday.year
     return environment.get_template("weekly.html").render(
         report=report,
+        following=following,
         day=lambda value: day(value, year),
         full_day=full_day,
         average_minutes=lambda side: duration(rounded(side.seconds, side.days)),

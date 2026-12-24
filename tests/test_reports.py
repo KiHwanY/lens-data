@@ -19,7 +19,7 @@ from ingestion.__main__ import main as ingest
 from ingestion.errors import DatabaseBusyError
 from reports import page, weekly
 from reports.__main__ import main
-from reports.weekly import Books, Exercise, ReportError, Spending, WeatherSide
+from reports.weekly import BigDay, Books, Exercise, ReportError, Spending, WeatherSide
 
 REPO = warehouse.REPO_ROOT
 FIXTURES = REPO / "tests" / "fixtures"
@@ -41,6 +41,9 @@ CREATE TABLE marts.fct_workout_weather_daily (
 CREATE TABLE marts.fct_reading_daily (
     finished_date DATE, books_finished BIGINT, pages_finished BIGINT,
     pages_unknown_count BIGINT, _loaded_at TIMESTAMPTZ
+);
+CREATE TABLE marts.fct_api_freshness (
+    _source VARCHAR, last_date DATE, _loaded_at TIMESTAMPTZ
 );
 """
 
@@ -163,6 +166,8 @@ def test_week_with_estimate_matches_hand_calculation(made: Path) -> None:
         ("카드 fake_c", date(2026, 2, 20)),
         ("운동", date(2026, 2, 1)),
         ("독서", date(2026, 2, 20)),
+        ("날씨", date(2026, 1, 31)),
+        ("환율", date(2026, 12, 18)),
     ]
     text = plain(page.render(report))
     for expected in (
@@ -246,6 +251,150 @@ def test_unclassified_is_last_even_when_only_estimated(
     assert "미분류는 분류 규칙을 더하면 나뉩니다" in text
     assert "운동 기록이 없습니다" in text
     assert "독서 기록이 없습니다" in text
+
+
+@pytest.mark.parametrize(
+    ("monday", "cards", "feeds"),
+    [
+        (date(2026, 1, 26), ["카드 fake_b"], []),
+        (date(2026, 2, 2), ["카드 fake_b"], []),
+        (date(2026, 2, 9), ["카드 fake_b"], ["날씨"]),
+        (date(2026, 4, 13), ["카드 fake_a", "카드 fake_c"], ["날씨"]),
+        (date(2026, 4, 20), ["카드 fake_a", "카드 fake_c"], []),
+    ],
+)
+def test_late_sources_match_hand_calculation(
+    made: Path, monday: date, cards: list[str], feeds: list[str]
+) -> None:
+    """손으로 계산한 값은 docs/stages/stage-6.md 에 있다."""
+    report = weekly.build(monday)
+    assert [item.name for item in report.late_cards] == cards
+    assert [item.name for item in report.late_feeds] == feeds
+    assert report.big_days == []
+    text = plain(page.render(report))
+    assert ("날씨: 1월 31일까지만 있습니다" in text) == bool(feeds)
+    assert ("새 자료를 받지 못하고 있습니다" in text) == bool(feeds)
+
+
+def test_big_day_matches_hand_calculation(sample: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(warehouse.DUCKDB_PATH_ENV, str(sample))
+    found = {}
+    for week in range(12):
+        monday = date(2026, 9, 28) + week * weekly._WEEK
+        report = weekly.build(monday)
+        assert report.late_feeds == []
+        if report.big_days:
+            found[monday] = report.big_days
+    trip = BigDay("여행", date(2026, 12, 12), 300_000, None)
+    assert found == {date(2026, 12, 7): [trip]}
+    text = plain(page.render(weekly.build(date(2026, 12, 7))))
+    assert "여행 300,000원 (12월 12일). 앞의 11주 내역에는 이 카테고리의 지출이 없습니다" in text
+    # 자료가 적어도 판단하게 하면 나머지 두 번도 나온다.
+    monkeypatch.setattr(weekly, "BIG_DAY_WEEKS", 0)
+    assert weekly.build(date(2026, 11, 2)).big_days == [
+        BigDay("마트·편의점", date(2026, 11, 5), 121_400, 72_200)
+    ]
+    assert weekly.build(date(2026, 10, 12)).big_days == [
+        BigDay("쇼핑", date(2026, 10, 17), 1_290_000, None)
+    ]
+    assert weekly.build(date(2026, 11, 23)).big_days == []
+
+
+def add_weeks(con: duckdb.DuckDBPyConnection, count: int, krw: int) -> None:
+    """2026-02-09 주의 앞 ``count`` 주에 하루씩 넣는다."""
+    for week in range(1, count + 1):
+        add_card(con, str(date(2026, 2, 9) - week * weekly._WEEK), "fake_a", krw, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("weeks", "before", "amounts", "expected"),
+    [
+        (8, 50_000, [100_000], (100_000, 50_000)),
+        (7, 50_000, [100_000], None),
+        (8, 50_000, [99_999], None),
+        (8, 100_000, [100_000], None),
+        # 같은 날이면 두 카드를 더한다.
+        (8, 50_000, [60_000, 40_000], (100_000, 50_000)),
+        # 대상 주가 아니라 13주 앞의 기록은 세지 않는다.
+        (12, 50_000, [120_000], (120_000, 50_000)),
+        (8, -5_000, [100_000], (100_000, -5_000)),
+    ],
+)
+def test_big_day_boundaries(
+    marts: duckdb.DuckDBPyConnection,
+    weeks: int,
+    before: int,
+    amounts: list[int],
+    expected: tuple[int, int] | None,
+) -> None:
+    add_weeks(marts, weeks, before)
+    if weeks == 12:
+        marts.execute(
+            "UPDATE marts.fct_card_spending_daily SET spend_krw = 900000 "
+            "WHERE transacted_date = '2025-11-17'"
+        )
+    for index, amount in enumerate(amounts):
+        add_card(marts, "2026-02-15", f"card_{index}", amount, 0, 0, 0)
+    add_card(marts, "2026-02-16", "fake_a", 5_000_000, 0, 0, 0)
+    marts.close()
+    report = weekly.build(date(2026, 2, 9))
+    assert [(big.krw, big.previous) for big in report.big_days] == ([expected] if expected else [])
+    text = plain(page.render(report))
+    assert ("평소보다 큰 지출" in text) == bool(expected)
+    assert ("그전 최고는" in text) == bool(expected and expected[1] > 0)
+
+
+def test_big_days_are_one_per_category_in_order(marts: duckdb.DuckDBPyConnection) -> None:
+    add_weeks(marts, 8, 10_000)
+    for day, category, krw in (
+        ("2026-02-10", "외식", 200_000),
+        ("2026-02-09", "외식", 200_000),
+        ("2026-02-11", "외식", 150_000),
+        ("2026-02-11", "쇼핑", 300_000),
+        ("2026-02-12", "문화·여가", 200_000),
+    ):
+        marts.execute(
+            "INSERT INTO marts.fct_card_spending_daily VALUES (?, 'fake_a', ?, ?, 0, 0, 0, now())",
+            [day, category, krw],
+        )
+    marts.close()
+    assert weekly.build(date(2026, 2, 9)).big_days == [
+        BigDay("쇼핑", date(2026, 2, 11), 300_000, None),
+        BigDay("문화·여가", date(2026, 2, 12), 200_000, None),
+        BigDay("외식", date(2026, 2, 9), 200_000, 10_000),
+    ]
+
+
+def test_big_day_is_shown_even_when_it_was_refunded(marts: duckdb.DuckDBPyConnection) -> None:
+    add_weeks(marts, 8, 0)
+    add_card(marts, "2026-02-10", "fake_a", 200_000, 0, 0, 0)
+    add_card(marts, "2026-02-12", "fake_a", -200_000, 0, 0, 0)
+    marts.close()
+    text = plain(page.render(weekly.build(date(2026, 2, 9))))
+    assert "표시할 지출이 없습니다" in text
+    assert "외식 200,000원 (2월 10일)" in text
+
+
+@pytest.mark.parametrize(("last", "late"), [("2026-02-05", False), ("2026-02-04", True)])
+def test_feed_is_late_after_ten_days(
+    marts: duckdb.DuckDBPyConnection, last: str, late: bool
+) -> None:
+    marts.execute("INSERT INTO marts.fct_api_freshness VALUES ('ecb', ?, now())", [last])
+    marts.close()
+    report = weekly.build(date(2026, 2, 9))
+    assert [item.name for item in report.late_feeds] == (["환율"] if late else [])
+    text = plain(page.render(report))
+    assert ("확인할 것" in text) == late
+    # 카드가 없으면 파일을 넣으라고 하지 않는다.
+    assert "새 파일을 넣고" not in text
+
+
+def test_only_the_latest_report_tells_the_next_date(made: Path, report_folder: Path) -> None:
+    latest = plain(page.write_latest().read_text(encoding="utf-8"))
+    following = weekly.last_finished_monday() + 2 * weekly._WEEK
+    assert f"다음 리포트는 {page.full_day(following)}에 나옵니다" in latest
+    old = page.write_week(date(2026, 2, 9)).read_text(encoding="utf-8")
+    assert "다음 리포트는" not in old
 
 
 def add_card(con: duckdb.DuckDBPyConnection, day: str, source: str, *amounts: int) -> None:
@@ -453,7 +602,7 @@ def test_queries_read_only_marts() -> None:
     queries = [
         value for name, value in vars(weekly).items() if name.isupper() and "FROM" in str(value)
     ]
-    assert len(queries) == 8
+    assert len(queries) == 10
     for query in queries:
         assert set(re.findall(r"FROM\s+(\w+)\.", query)) == {"marts"}
         assert len(re.findall(r"\bFROM\b", query)) == 1

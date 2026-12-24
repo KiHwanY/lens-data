@@ -215,5 +215,5 @@ uv run dbt build --project-dir transform --profiles-dir transform
 
 ## 8. 버전 갱신 규칙
 
-- 단계 도중에는 버전을 올리지 않는다. 단계를 시작할 때 `uv.lock` 갱신을 별도 커밋으로 한다.
+- 단계 도중에는 버전을 올리지 않는다. 6단계 뒤에는 보안 문제, 새 기능, 지원 종료처럼 필요할 때만 올리고 `uv.lock` 갱신을 별도 커밋으로 한다. dbt는 2027년 6월에 다시 정한다.
 - dbt-core 1.13 이상, dbt v2, DuckDB의 주 버전 변경은 이 문서를 먼저 고치고 승인받는다.

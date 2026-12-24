@@ -1,6 +1,7 @@
 """문자열 행을 표준 컬럼과 타입으로 바꾸고 검증한다."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandera.polars as pa
 import polars as pl
@@ -16,6 +17,7 @@ RECORD_TYPES = ["purchase", "cancelled_purchase", "refund"]
 
 _INTEGER = r"^-?([0-9]{1,3}(,[0-9]{3})+|[0-9]{1,15})$"
 _DECIMAL = r"^-?([0-9]{1,3}(,[0-9]{3})+|[0-9]{1,15})(\.[0-9]{1,3})?$"
+_KST = ZoneInfo("Asia/Seoul")
 _NOT_WON = "원 단위 정수가 아님"
 
 SCHEMA = pa.DataFrameSchema(
@@ -65,6 +67,14 @@ def transform(table: CardTable, mapping: CardMapping, loaded_at: datetime) -> pl
     problems = _Problems()
     text = _text_frame(table, mapping)
     parsed = _parse_values(text, mapping, problems)
+    # 시차를 생각해 하루는 봐준다. 미래 거래가 하나라도 있으면 자료가 멈춘 것을 알 수 없다.
+    latest = loaded_at.astimezone(_KST).date() + timedelta(days=1)
+    problems.add(
+        parsed,
+        pl.col("transacted_at").dt.date() > latest,
+        ", ".join(mapping.datetime_columns),
+        "미래 날짜",
+    )
     typed = _classify(parsed, mapping, problems)
     messages = problems.messages(table.file.label)
     if messages:

@@ -17,6 +17,11 @@ AVERAGE_WEEKS = 4
 WEATHER_WEEKS = 52
 # 한쪽이 이보다 적으면 비교하기 어렵다고 알린다.
 ENOUGH_DAYS = 10
+# 아래 셋은 실제 데이터를 본 뒤 고칠 값이다. 뜻은 docs/guide/usage.md 에 있다.
+STALE_DAYS = 10
+BIG_DAY_KRW = 100_000
+BIG_DAY_WEEKS = 8
+_FEEDS = {"open_meteo": "날씨", "ecb": "환율"}
 _WEEK = timedelta(weeks=1)
 
 _CARD_WEEKS = """
@@ -36,6 +41,15 @@ SELECT _source, min(transacted_date), max(transacted_date), max(_loaded_at)::DAT
 FROM marts.fct_card_spending_daily
 GROUP BY _source
 ORDER BY _source
+"""
+_CARD_DAYS = """
+SELECT category, transacted_date, sum(spend_krw)::BIGINT
+FROM marts.fct_card_spending_daily
+WHERE transacted_date BETWEEN ? AND ?
+GROUP BY ALL
+"""
+_FEED_DATES = """
+SELECT _source, last_date, _loaded_at::DATE FROM marts.fct_api_freshness ORDER BY _source DESC
 """
 _WORKOUT_RANGE = """
 SELECT min(workout_date), max(workout_date), max(_loaded_at)::DATE
@@ -121,6 +135,16 @@ class CategoryRow:
 
 
 @dataclass(frozen=True)
+class BigDay:
+    """평소보다 큰 하루 지출. ``previous`` 는 그전 최고이고, 지출이 없었으면 ``None``."""
+
+    category: str
+    date: date
+    krw: int
+    previous: int | None
+
+
+@dataclass(frozen=True)
 class Exercise:
     """``distance_m`` 이 ``None`` 이면 거리를 모른다."""
 
@@ -176,7 +200,9 @@ class Report:
     average: int | None
     average_weeks: int
     categories: list[CategoryRow]
+    big_days: list[BigDay]
     late_cards: list[Freshness]
+    late_feeds: list[Freshness]
     workout_range: tuple[date, date] | None
     workout_weeks: list[tuple[date, Exercise | None]]
     activities: list[tuple[str, Exercise]]
@@ -267,11 +293,16 @@ def _read(con: duckdb.DuckDBPyConnection, monday: date) -> Report:
     [reading_row] = con.execute(_READING_RANGE).fetchall()
     last_book, books_changed = reading_row
 
+    feeds = [
+        Freshness(_FEEDS[source], last, changed)
+        for source, last, changed in con.execute(_FEED_DATES).fetchall()
+    ]
     freshness = list(cards)
     if last_workout is not None:
         freshness.append(Freshness("운동", last_workout, workout_changed))
     if last_book is not None:
         freshness.append(Freshness("독서", last_book, books_changed))
+    freshness += feeds
 
     return Report(
         monday=monday,
@@ -282,8 +313,15 @@ def _read(con: duckdb.DuckDBPyConnection, monday: date) -> Report:
         average=_average([sum(week.values(), Spending()) for week in before]),
         average_weeks=len(before),
         categories=_categories(by_week.get(monday, {}), before),
+        big_days=(
+            _big_days(con, start, monday) if len(by_week.keys() - {monday}) >= BIG_DAY_WEEKS else []
+        ),
         # 12주 동안 거래가 없는 카드는 더 쓰지 않는 것으로 본다.
         late_cards=[card for card in cards if start <= card.last < sunday],
+        # 월요일을 한 번 놓친 것은 넘기고, 두 번 놓치면 알린다.
+        late_feeds=[
+            feed for feed in feeds if start <= feed.last < sunday - timedelta(days=STALE_DAYS)
+        ],
         workout_range=None if first_workout is None else (first_workout, last_workout),
         workout_weeks=[(week, exercises.get(week)) for week in _since(weeks, first_workout)],
         activities=[
@@ -327,6 +365,24 @@ def _categories(
             row.name,
         ),
     )
+
+
+def _big_days(con: duckdb.DuckDBPyConnection, start: date, monday: date) -> list[BigDay]:
+    """하루 지출이 12주에서 가장 컸던 카테고리. 카테고리마다 많아야 하루다."""
+    current: dict[str, tuple[int, date]] = {}
+    before: dict[str, int] = {}
+    days = con.execute(_CARD_DAYS, [start, monday + timedelta(days=6)]).fetchall()
+    for category, day, krw in sorted(days):
+        if day < monday:
+            before[category] = max(krw, before.get(category, krw))
+        elif category not in current or krw > current[category][0]:
+            current[category] = (krw, day)
+    found = [
+        BigDay(category, day, krw, before.get(category))
+        for category, (krw, day) in current.items()
+        if krw >= BIG_DAY_KRW and krw > before.get(category, 0)
+    ]
+    return sorted(found, key=lambda big: (-big.krw, big.category))
 
 
 def _weather(con: duckdb.DuckDBPyConnection, sunday: date) -> WeatherComparison:

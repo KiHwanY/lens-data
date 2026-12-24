@@ -49,13 +49,24 @@ thead th { font-size: 13px; }
 <body>
 <h1>주간 리포트</h1>
 <p class="sub">{{ full_day(report.monday) }} ~ {{ full_day(report.sunday) }}</p>
-{% if report.late_cards %}
+{% if following %}
+<p class="note">다음 리포트는 {{ full_day(following) }}에 나옵니다. 자동 실행을 켰는데 그날이 지나도 이 화면이면 실행이 멈춘 것입니다.</p>
+{% endif %}
+{% if report.late_cards or report.late_feeds %}
 <div class="box">
 <p><b>확인할 것</b></p>
 {% for card in report.late_cards %}
 <p>{{ card.name }}: 마지막 거래가 {{ day(card.last) }}입니다. 이 주의 내역이 덜 들어왔을 수 있습니다.</p>
 {% endfor %}
+{% if report.late_cards %}
 <p class="note">새 파일을 넣고 리포트를 다시 만들면 반영됩니다.</p>
+{% endif %}
+{% for feed in report.late_feeds %}
+<p>{{ feed.name }}: {{ day(feed.last) }}까지만 있습니다.</p>
+{% endfor %}
+{% if report.late_feeds %}
+<p class="note">새 자료를 받지 못하고 있습니다. 실행 기록과 .env를 확인하세요.</p>
+{% endif %}
 </div>
 {% endif %}
 
@@ -109,6 +120,12 @@ thead th { font-size: 13px; }
 {% if report.categories[-1].name == unclassified %}
 <p class="note">{{ unclassified }}는 분류 규칙을 더하면 나뉩니다.</p>
 {% endif %}
+{% endif %}
+{% if report.big_days %}
+<h3>평소보다 큰 지출</h3>
+{% for big in report.big_days %}
+<p>{{ big.category }} {{ big.krw | won }} ({{ day(big.date) }}). {% if big.previous is none %}앞의 {{ weeks - 1 }}주 내역에는 이 카테고리의 지출이 없습니다.{% else %}최근 {{ weeks }}주에서 하루로는 가장 큽니다.{% if big.previous > 0 %} 그전 최고는 {{ big.previous | won }}입니다.{% endif %}{% endif %}</p>
+{% endfor %}
 {% endif %}
 
 <h2>운동과 날씨</h2>

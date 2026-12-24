@@ -203,3 +203,22 @@ models:
       - name: _loaded_at
         description: 운동 전체와 그날 날씨의 수집 시각 중 늦은 것
         data_tests: [not_null]
+
+  - name: fct_api_freshness
+    description: >
+      자동으로 받는 소스마다 어느 날짜까지 있는지. 받은 적이 없는 소스는 행이 없다.
+    columns:
+      - name: _source
+        description: open_meteo 또는 ecb
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [open_meteo, ecb]
+      - name: last_date
+        description: 받은 자료의 마지막 날짜
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 내용이 마지막으로 바뀐 수집 시각. 마지막으로 수집한 시각이 아니다
+        data_tests: [not_null]
