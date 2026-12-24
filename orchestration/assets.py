@@ -1,4 +1,4 @@
-"""수집과 dbt를 감싼 asset.
+"""수집, dbt, 리포트를 감싼 asset.
 
 Dagster는 예외 메시지와 메타데이터를 저장한다. 값이 들어갈 수 있는 예외는 그대로 올리지 않는다.
 """
@@ -20,7 +20,7 @@ from dagster import (
     asset,
     multi_asset,
 )
-from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
+from dagster_dbt import DbtCliResource, DbtProject, dbt_assets, get_asset_key_for_model
 
 from ingestion import card, fx, http, reading, warehouse, weather, workout
 from ingestion.errors import (
@@ -30,6 +30,7 @@ from ingestion.errors import (
     SourceUnavailableError,
     describe_unexpected,
 )
+from reports import page
 
 TRANSACTIONS = AssetKey(["raw", "card_transactions"])
 CATEGORY_RULES = AssetKey(["raw", "card_category_rules"])
@@ -37,6 +38,13 @@ WORKOUTS = AssetKey(["raw", "workout_sessions"])
 BOOKS = AssetKey(["raw", "reading_books"])
 WEATHER = AssetKey(["raw", "weather_daily"])
 FX_RATES = AssetKey(["raw", "fx_rates_daily"])
+WEEKLY_REPORT = AssetKey(["report", "weekly"])
+REPORT_MARTS = (
+    "fct_card_spending_daily",
+    "fct_workout_daily",
+    "fct_workout_weather_daily",
+    "fct_reading_daily",
+)
 # 다시 실행하면 해결되는 실패만 재시도한다. 나머지는 _guarded가 재시도를 끈다.
 RETRY = RetryPolicy(max_retries=3, delay=60)
 
@@ -155,10 +163,10 @@ def _received(rows: int, saved: bool) -> dict[str, int]:
     return {"rows": rows, "saved": int(saved), "offline": int(http.is_offline())}
 
 
-def _guarded[T](ingest: Callable[[], T]) -> T:
-    """수집하고, 실패는 저장해도 되는 메시지만 담아 알린다."""
+def _guarded[T](work: Callable[[], T]) -> T:
+    """실행하고, 실패는 저장해도 되는 메시지만 담아 알린다."""
     try:
-        return ingest()
+        return work()
     except (DatabaseBusyError, PartialIngestError, SourceUnavailableError) as error:
         raise Failure("\n".join(error.messages)) from None
     except IngestError as error:
@@ -180,3 +188,14 @@ def dbt_build(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[A
             f"transform/target/{invocation.target_path.name}/dbt.log 를 확인",
             allow_retries=False,
         )
+
+
+@asset(
+    key=WEEKLY_REPORT,
+    description="마지막으로 끝난 주의 리포트 (data/reports/latest.html)",
+    group_name="report",
+    deps=[get_asset_key_for_model([dbt_build], name) for name in REPORT_MARTS],
+    retry_policy=RETRY,
+)
+def weekly_report() -> None:
+    _guarded(page.write_latest)

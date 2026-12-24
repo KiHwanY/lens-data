@@ -36,6 +36,7 @@ from orchestration.assets import (
     ingest_reading,
     ingest_weather,
     ingest_workout,
+    weekly_report,
 )
 
 if TYPE_CHECKING:
@@ -59,9 +60,9 @@ def _refresh_job(
 ) -> "UnresolvedAssetJobDefinition":
     return define_asset_job(
         f"{source}_refresh",
-        selection=AssetSelection.assets(ingest, dbt_build),
-        description=f"{what} 수집하고 dbt build를 실행한다",
-        # 단계가 둘뿐이고 차례로 실행하므로 프로세스를 나누지 않는다.
+        selection=AssetSelection.assets(ingest, dbt_build, weekly_report),
+        description=f"{what} 수집하고 dbt build를 실행한 뒤 주간 리포트를 만든다",
+        # 단계가 셋뿐이고 차례로 실행하므로 프로세스를 나누지 않는다.
         executor_def=in_process_executor,
     )
 

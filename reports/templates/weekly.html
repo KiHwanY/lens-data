@@ -1,0 +1,184 @@
+{% macro bar(value, largest) %}
+{% if value > 0 %}<span class="bar" style="width:{{ value | share(largest) }}%"></span>{% endif %}
+{% endmacro %}
+{% macro estimate(spending) %}
+{% if spending.estimated_count %}추정 {{ spending.estimated_krw | won }}{% endif %}
+{% if spending.unestimated_count %} {{ spending.unestimated_count }}건 추정 못 함{% endif %}
+{% endmacro %}
+{% macro books(item) %}
+{{ item.count }}권, {{ "{:,}".format(item.pages) }}쪽
+{% if item.unknown_pages %} <span class="sub">(쪽수를 모르는 책 {{ item.unknown_pages }}권 제외)</span>{% endif %}
+{% endmacro %}
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lens 주간 리포트</title>
+<style>
+:root { color-scheme: light dark; --bg: #fff; --ink: #191919; --sub: #666; --line: #e4e4e4; --bar: #257de0; --box: #fdf5e3; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #191919; --ink: #efefef; --sub: #9c9c9c; --line: #383838; --bar: #338ced; --box: #332b18; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 760px; padding: 32px 20px 64px; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, "Apple SD Gothic Neo", sans-serif; word-break: keep-all; }
+h1 { font-size: 26px; margin: 0; }
+h2 { font-size: 19px; margin: 44px 0 8px; }
+h3 { font-size: 14px; color: var(--sub); margin: 22px 0 4px; }
+p { margin: 4px 0; }
+a { color: inherit; }
+.sub, .note, thead th { color: var(--sub); }
+.note { font-size: 14px; }
+.box { background: var(--box); border-radius: 8px; padding: 14px 18px; margin-top: 22px; }
+.totals { display: flex; gap: 40px; flex-wrap: wrap; }
+.totals b { display: block; font-size: 30px; line-height: 1.3; }
+.totals .sub b { font-weight: 500; }
+.scroll { overflow-x: auto; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 0 6px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
+th:first-child { text-align: left; padding-left: 0; }
+thead th { font-size: 13px; }
+.now th, .now td { font-weight: 600; }
+.bars { width: 40%; min-width: 90px; }
+.bar { display: block; height: 12px; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
+</style>
+</head>
+<body>
+<h1>주간 리포트</h1>
+<p class="sub">{{ full_day(report.monday) }} ~ {{ full_day(report.sunday) }}</p>
+{% if report.late_cards %}
+<div class="box">
+<p><b>확인할 것</b></p>
+{% for card in report.late_cards %}
+<p>{{ card.name }}: 마지막 거래가 {{ day(card.last) }}입니다. 이 주의 내역이 덜 들어왔을 수 있습니다.</p>
+{% endfor %}
+<p class="note">새 파일을 넣고 리포트를 다시 만들면 반영됩니다.</p>
+</div>
+{% endif %}
+
+<h2>지출</h2>
+{% set known = report.card_weeks | map(attribute=1) | select | list %}
+{% if not known %}
+<p>최근 {{ weeks }}주에 카드 내역이 없습니다.</p>
+{% else %}
+{% set spending = report.spending %}
+<div class="totals">
+<p>이 주<b>{{ spending.krw | won if spending else "내역 없음" }}</b>
+{%- if spending and spending.estimated_count %}+ 추정 {{ spending.estimated_krw | won }} ({{ spending.estimated_count }}건){% endif %}
+{%- if spending and spending.unestimated_count %} {{ spending.unestimated_count }}건 추정 못 함{% endif %}</p>
+<p class="sub">직전 {{ average_weeks }}주 평균<b>{{ "-" if report.average is none else report.average | won }}</b>
+{%- if 0 < report.average_weeks < average_weeks %}내역이 있는 {{ report.average_weeks }}주만 계산{% endif %}</p>
+</div>
+<h3>최근 {{ weeks }}주</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">주의 시작</th><th><span class="hidden">막대</span></th><th scope="col">지출</th><th scope="col">추정(별도)</th></tr></thead>
+<tbody>
+{% set largest = known | map(attribute="krw") | max %}
+{% for week, item in report.card_weeks %}
+<tr{% if week == report.monday %} class="now"{% endif %}><th scope="row">{{ day(week) }}</th>
+{%- if item %}<td class="bars">{{ bar(item.krw, largest) }}</td><td>{{ item.krw | won }}</td><td class="sub">{{ estimate(item) }}</td>
+{%- else %}<td class="bars"></td><td class="sub">내역 없음</td><td></td>{% endif %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% if known | map(attribute="estimated_count") | sum %}
+<p class="note">추정은 원화 금액이 아직 없는 해외 결제를 <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">유럽중앙은행 환율</a>로 어림한 값입니다. 지출에 들어 있지 않으며 청구액과 다릅니다.</p>
+{% endif %}
+{% if known | map(attribute="unestimated_count") | sum %}
+<p class="note">"추정 못 함"은 원화 금액도 환율도 없는 해외 결제입니다. 지출에 빠져 있습니다.</p>
+{% endif %}
+{% if known | map(attribute="krw") | min < 0 %}
+<p class="note">취소가 더 많은 주는 음수이고 막대가 없습니다.</p>
+{% endif %}
+{% endif %}
+
+<h2>카테고리</h2>
+{% if not report.categories %}
+<p>이 주와 직전 {{ average_weeks }}주에 표시할 지출이 없습니다.</p>
+{% else %}
+<div class="scroll"><table>
+<thead><tr><th scope="col">카테고리</th><th><span class="hidden">막대</span></th><th scope="col">이 주</th><th scope="col">직전 {{ average_weeks }}주 평균</th><th scope="col">추정(별도)</th></tr></thead>
+<tbody>
+{% set largest = report.categories | map(attribute="spending.krw") | max %}
+{% for row in report.categories %}
+<tr><th scope="row">{{ row.name }}</th><td class="bars">{{ bar(row.spending.krw, largest) }}</td><td>{{ row.spending.krw | won if report.spending else "-" }}</td><td class="sub">{{ "-" if row.average is none else row.average | won }}</td><td class="sub">{{ estimate(row.spending) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% if report.categories[-1].name == unclassified %}
+<p class="note">{{ unclassified }}는 분류 규칙을 더하면 나뉩니다.</p>
+{% endif %}
+{% endif %}
+
+<h2>운동과 날씨</h2>
+{% if report.workout_range is none %}
+<p>운동 기록이 없습니다.</p>
+{% else %}
+{% set first, last = report.workout_range %}
+{% set exercise = report.exercise %}
+{% if not exercise %}
+<p>이 주: 기록 없음 ({% if last < report.monday %}마지막 운동 {{ day(last) }}{% else %}첫 운동 {{ day(first) }}{% endif %})</p>
+{% elif not exercise.sessions %}
+<p>이 주: 0회</p>
+{% else %}
+<p>이 주: {{ exercise.sessions }}회, {{ exercise.seconds | duration }}, {{ exercise.distance_m | distance }}</p>
+<p class="note">{% for name, item in report.activities %}{{ name }} {{ item.sessions }}회 {{ item.seconds | duration }}{% if item.distance_m is not none %} {{ item.distance_m | distance }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+{% set known = report.workout_weeks | map(attribute=1) | select | list %}
+{% if known %}
+<h3>최근 {{ weeks }}주 (막대는 시간)</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">주의 시작</th><th><span class="hidden">막대</span></th><th scope="col">횟수</th><th scope="col">시간</th><th scope="col">거리</th></tr></thead>
+<tbody>
+{% set largest = known | map(attribute="seconds") | max %}
+{% for week, item in report.workout_weeks %}
+<tr{% if week == report.monday %} class="now"{% endif %}><th scope="row">{{ day(week) }}</th>
+{%- if not item %}<td class="bars"></td><td class="sub">기록 없음</td><td></td><td></td>
+{%- elif not item.sessions %}<td class="bars"></td><td>0회</td><td></td><td></td>
+{%- else %}<td class="bars">{{ bar(item.seconds, largest) }}</td><td>{{ item.sessions }}회</td><td>{{ item.seconds | duration }}</td><td>{{ item.distance_m | distance }}</td>{% endif %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% set weather = report.weather %}
+{% if weather.has_weather %}
+<h3>비 온 날과 아닌 날 (최근 1년, 하루 단위)</h3>
+<div class="scroll"><table>
+<thead><tr><th scope="col">날씨</th><th scope="col">날 수</th><th scope="col">운동한 날</th><th scope="col">하루 평균 운동 시간</th></tr></thead>
+<tbody>
+{% for name, side in [("비나 눈이 온 날", weather.wet), ("오지 않은 날", weather.dry)] %}
+<tr><th scope="row">{{ name }}</th><td>{{ side.days }}일</td>
+{%- if side.days %}<td>{{ side.active_days }}일 ({{ side.active_days | share(side.days) }}%)</td><td>{{ average_minutes(side) }}</td>
+{%- else %}<td>-</td><td>-</td>{% endif %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% if not weather.is_enough %}
+<p><b>한쪽이 {{ enough_days }}일보다 적어 아직 비교하기 어렵습니다.</b></p>
+{% endif %}
+<p class="note">같은 날의 기록을 나눠 본 것이며, 날씨 때문이라는 뜻은 아닙니다. 하루 강수량 1mm 이상 기준이고 평균에는 쉰 날도 들어 있습니다.{% if weather.unknown_days %} 날씨를 모르는 {{ weather.unknown_days }}일은 뺐습니다.{% endif %}</p>
+<p class="note">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, 하루 단위로 묶어 계산함)</p>
+{% elif weather.unknown_days %}
+<p class="note">날씨를 받지 않아 비 온 날과 비교하지 않습니다.</p>
+{% endif %}
+{% endif %}
+
+<h2>독서</h2>
+{% if not report.has_books %}
+<p>독서 기록이 없습니다.</p>
+{% else %}
+<p>이 주: {% if report.books_week.count %}{{ books(report.books_week) }}{% else %}끝낸 책 없음{% endif %}</p>
+<p>{{ report.sunday.year }}년: {{ books(report.books_year) }}</p>
+{% endif %}
+
+{% if report.freshness %}
+<h2>데이터 기준일</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">자료</th><th scope="col">마지막 기록</th><th scope="col">마지막으로 바뀐 날</th></tr></thead>
+<tbody>
+{% for item in report.freshness %}
+<tr><th scope="row">{{ item.name }}</th><td>{{ day(item.last) }}</td><td>{{ day(item.changed) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+</body>
+</html>

@@ -30,5 +30,5 @@ def describe_unexpected(error: Exception) -> str:
         f"{frame.f_globals.get('__name__', '?')}:{line}"
         for frame, line in traceback.walk_tb(error.__traceback__)
     ]
-    ours = [place for place in frames if place.startswith(("ingestion.", "__main__:"))]
+    ours = [place for place in frames if place.startswith(("ingestion.", "reports.", "__main__:"))]
     return f"예상하지 못한 오류: {type(error).__name__} ({ours[-1] if ours else '위치 모름'})"

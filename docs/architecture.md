@@ -17,7 +17,7 @@ flowchart LR
     SEED["dbt seeds<br/>카테고리·업종 규칙"] --> STG
     STG --> INT["dbt intermediate<br/>조인·정규화"]
     INT --> MART["dbt marts<br/>팩트·디멘션"]
-    MART --> REP["Evidence 리포트"]
+    MART --> REP["주간 리포트(HTML)"]
 ```
 
 | 계층 | 위치 | 책임 | 식별 정보 |
@@ -30,18 +30,18 @@ flowchart LR
 | staging | `transform/models/staging/` | 파일 사이의 중복 제거, 취소 반영, 마스킹 | **여기서 마스킹·제거.** 책 제목은 여기까지만 있음 |
 | intermediate | `transform/models/intermediate/` | 조인, 정규화, 카테고리 매핑, 여러 기기가 기록한 같은 운동 표시, 원화 금액이 없는 거래의 추정 환산 | 번호를 가린 가맹점명 |
 | marts | `transform/models/marts/` | 분석용 팩트·디멘션 | 없음 |
-| 리포트 | `reports/` | marts만 조회해 정적 리포트 생성 | 없음 |
+| 리포트 | `data/reports/` (코드는 `reports/`) | marts만 읽기 전용으로 조회해 한 주의 HTML 파일을 만듦 | 없음. **금액과 운동량이 있으므로 공유하지 않는다** |
 
 ## 오케스트레이션
 
-소스마다 잡이 하나씩 있고(`card_refresh`, `workout_refresh`, `reading_refresh`, `weather_refresh`, `fx_refresh`), 각 잡은 그 소스의 수집과 전체 `dbt build` 를 차례로 실행한다. 한 소스의 수집이 실패해도 다른 잡은 돈다. 리포트는 5단계에서 이 뒤에 붙인다. 수동 명령도 그대로 쓸 수 있다.
+소스마다 잡이 하나씩 있고(`card_refresh`, `workout_refresh`, `reading_refresh`, `weather_refresh`, `fx_refresh`), 각 잡은 그 소스의 수집, 전체 `dbt build`, 주간 리포트를 차례로 실행한다. 한 소스의 수집이 실패해도 다른 잡이 돌아 리포트를 만든다. 수동 명령도 그대로 쓸 수 있다.
 
 - **센서**: `data/raw/` 의 카드 파일과 개인 규칙, `ingestion/cards/` 의 매핑, 건강 데이터의 임시 보관함, 독서 폴더가 바뀌었는지 소스별로 60초 간격으로 확인한다. 두 번 연속 같을 때만 실행해 복사 중인 파일을 피한다. 잘못된 파일은 바뀔 때까지 다시 실행하지 않는다.
 - **스케줄**: 매주 월요일 08:00 KST. 꺼져 있어 놓치면 다시 켰을 때 한 번 실행한다.
 - **동시 실행**: 한 번에 하나. DuckDB 파일은 한 프로세스만 쓸 수 있다.
 - **실패 알림**: 고정된 문구의 macOS 알림. 값과 파일 이름을 담지 않는다.
 - **기록**: `DAGSTER_HOME` 은 `data/dagster/` (git 제외). 실행 출력은 저장하지 않고 사용 통계는 보내지 않는다.
-- **상시 실행**: 사용자가 필요할 때 `dagster dev` 를 켠다. 자동 시작은 5단계에서 다시 정한다.
+- **상시 실행**: 로그인하면 `dagster-daemon` 이 켜지도록 사용자가 launchd에 등록한다(선택). 등록하지 않으면 필요할 때 `dagster dev` 를 켠다.
 
 ## 외부 통신
 
@@ -56,7 +56,7 @@ flowchart LR
 | 2 | dbt 본격화 | 카테고리·업종 시드와 개인 규칙 파일, intermediate 계층, 데이터 테스트, dbt docs |
 | 3 | 오케스트레이션 | Dagster asset으로 감싸기, 새 파일 감지 센서, 주간 스케줄, 실패 알림 |
 | 4 | 소스 확장 | 운동·독서·날씨·환율 추가, 소스 간 조인 mart (예: 날씨별 운동량) |
-| 5 | 리포트 | Evidence 주간 리포트(지출 추이, 카테고리, 운동·날씨 상관, 독서 통계), 자동 빌드 |
+| 5 | 리포트 | 주간 HTML 리포트(지출 추이, 카테고리, 운동·날씨 상관, 독서 통계), 자동 빌드 |
 | 6 | 품질·운영 | 데이터 신선도(freshness) 체크, 이상치 탐지, 리포트 정적 배포(선택), README 정리 |
 
 계층별 책임은 1단계 카드 소스를 기준으로 적었다.

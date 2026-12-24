@@ -13,10 +13,19 @@ from orchestration.assets import (
     ingest_reading,
     ingest_weather,
     ingest_workout,
+    weekly_report,
 )
 
 defs = Definitions(
-    assets=[ingest_card, ingest_workout, ingest_reading, ingest_weather, ingest_fx, dbt_build],
+    assets=[
+        ingest_card,
+        ingest_workout,
+        ingest_reading,
+        ingest_weather,
+        ingest_fx,
+        dbt_build,
+        weekly_report,
+    ],
     jobs=[
         automation.card_refresh,
         automation.workout_refresh,

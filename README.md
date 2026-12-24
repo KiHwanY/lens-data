@@ -11,7 +11,7 @@
 | 2 | dbt 본격화(카테고리) | 완료 | [stage-2](docs/stages/stage-2.md) | [보고서](docs/qa/stage-2-report.md) |
 | 3 | 오케스트레이션 | 완료 | [stage-3](docs/stages/stage-3.md) | [보고서](docs/qa/stage-3-report.md) |
 | 4 | 소스 확장 | 완료 | [stage-4](docs/stages/stage-4.md) | [4a](docs/qa/stage-4a-report.md), [4b](docs/qa/stage-4b-report.md) |
-| 5 | 리포트 | 예정 | - | - |
+| 5 | 주간 리포트 | 완료. 로그인 자동 시작은 사용자 확인 대기 | [stage-5](docs/stages/stage-5.md) | [보고서](docs/qa/stage-5-report.md) |
 | 6 | 품질·운영 | 예정 | - | - |
 
 ## 시작하기
@@ -145,9 +145,34 @@ uv run python -m ingestion fx
 
 `.env` 에 `LENS_OFFLINE=1` 을 적으면 날씨와 환율을 요청하지 않고 `data/raw/` 에 보관된 응답만 씁니다. 외부로 요청하는 것은 이 두 가지뿐입니다. Dagster가 켜져 있다면 껐다 켜야 적용됩니다.
 
+### 주간 리포트 보기
+
+마지막으로 끝난 한 주(월~일)의 지출, 카테고리, 운동과 날씨, 독서를 HTML 파일 하나로 만듭니다. 위의 수집과 `dbt build` 를 마친 뒤 실행합니다. Dagster를 켜 두면 잡이 끝날 때마다 저절로 만들어집니다.
+
+```bash
+uv run python -m reports
+```
+
+```bash
+open data/reports/latest.html
+```
+
+지난 주는 그 주의 월요일을 적어 다시 만듭니다. 늦게 넣은 내역도 반영됩니다. 결과는 `data/reports/week-2026-12-14.html` 처럼 따로 생깁니다.
+
+```bash
+uv run python -m reports --week 2026-12-14
+```
+
+- **"내역 없음"은 0원이 아닙니다.** 그 주의 카드 내역이 하나도 없다는 뜻이며, 안 쓴 것인지 파일을 아직 안 넣은 것인지는 알 수 없습니다. 맨 위의 "확인할 것"과 맨 아래의 "데이터 기준일"에서 카드마다 마지막 거래일을 봅니다.
+- "확인할 것"은 그 주 일요일에 거래가 없었던 카드에도 나옵니다. 내역을 다 넣었다면 무시해도 됩니다.
+- 추정은 원화 금액이 없는 해외 결제를 어림한 값으로, 지출 합계와 막대에 들어 있지 않습니다.
+- 비 온 날과 아닌 날의 비교는 최근 1년의 기록을 나눠 본 것입니다. 날씨가 원인이라는 뜻은 아닙니다.
+- 파일을 열어도 외부로 나가는 요청은 없습니다. 출처 링크를 눌렀을 때만 그 사이트가 열립니다.
+- **리포트에는 금액과 생활 습관이 들어 있습니다.** `data/` 아래라 git에 올라가지 않지만, 파일이나 화면 사진을 공유하거나 AI 도구에 올리지 않습니다.
+
 ### 자동으로 실행하기
 
-Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 수집과 `dbt build` 를 대신 실행합니다.
+Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:00(한국 시간)에 수집과 `dbt build` 를 대신 실행하고 [주간 리포트](#주간-리포트-보기)를 다시 만듭니다.
 
 | 잡 | 지켜보는 곳 |
 | --- | --- |
@@ -157,7 +182,7 @@ Dagster를 켜 두면 파일이 바뀌었을 때, 그리고 매주 월요일 08:
 | `weather_refresh` | 없음. 월요일에만 실행합니다. 위치가 없으면 건너뜁니다 |
 | `fx_refresh` | 없음. 월요일에만 실행합니다 |
 
-한 소스가 실패해도 다른 소스의 잡은 실행됩니다.
+한 소스가 실패해도 다른 소스의 잡은 실행되고 리포트도 만들어집니다. 실패한 소스는 지난번 값으로 나옵니다.
 
 처음 한 번만 설정합니다.
 
@@ -198,6 +223,7 @@ uv run dagster dev
 | `날씨:` 나 `환율:` 로 시작하는 그 밖의 오류, 위치 형식 오류 | 자동으로 다시 실행되지 않습니다. 고친 뒤 Jobs에서 실패한 잡을 실행합니다. "마지막 보관 파일이 손상됨"이면 `data/raw/weather/` 나 `data/raw/fx/` 의 마지막 파일을 치웁니다. 서버의 응답이 틀린 것이면 기다렸다가 다시 실행합니다. 지난 값은 그대로 남아 있습니다 |
 | 독서 파일을 지운 직후의 실패 | 자동으로 다시 실행되지 않습니다. Jobs의 `reading_refresh` 를 실행합니다 |
 | `dbt build 실패` | 실패한 check를 봅니다. 고친 뒤 실패한 잡을 다시 실행합니다 |
+| `report/weekly` 단계의 실패 | 데이터는 이미 갱신됐고 지난 리포트가 남아 있습니다. 고친 뒤 `uv run python -m reports` 를 실행합니다 |
 
 알림은 macOS의 "스크립트 편집기" 이름으로 처리됩니다. 알림을 누르면 스크립트 편집기가 열리는데, 원인은 거기에 없으니 닫고 Dagster 화면을 봅니다.
 
@@ -212,6 +238,67 @@ uv run dagster job execute -m orchestration.definitions -j card_refresh
 ```bash
 uv run dbt clean --project-dir transform --profiles-dir transform
 ```
+
+### 로그인하면 저절로 켜지게 하기 (선택)
+
+등록하면 창을 열어 두지 않아도 자동 실행이 돕니다. 08:00에 Mac이 꺼져 있거나 잠들어 있었다면 다시 쓸 때 한 번 실행합니다. **잠자기에서 깬 뒤의 실행과 이 방법에서의 실패 알림은 아직 실제로 확인하지 않았습니다.** 위의 "처음 한 번만 설정합니다"를 먼저 마치고, 켜 둔 `dagster dev` 는 끕니다.
+
+설정 파일을 만듭니다. 저장소 루트에서 실행하면 경로가 저절로 채워집니다.
+
+```bash
+mkdir -p ~/Library/LaunchAgents && (umask 077 && cat > ~/Library/LaunchAgents/local.lens.dagster.plist <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>Label</key><string>local.lens.dagster</string>
+<key>ProgramArguments</key>
+<array><string>$PWD/.venv/bin/dagster-daemon</string><string>run</string></array>
+<key>WorkingDirectory</key><string>$PWD</string>
+<key>EnvironmentVariables</key>
+<dict><key>DAGSTER_HOME</key><string>$PWD/data/dagster</string></dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>StandardOutPath</key><string>/dev/null</string>
+<key>StandardErrorPath</key><string>/dev/null</string>
+</dict>
+</plist>
+PLIST
+)
+```
+
+등록하면 바로 켜지고, 다음부터는 로그인할 때 켜집니다. **켜면 1~2분 안에 넣어 둔 파일의 수집이 시작됩니다.**
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.lens.dagster.plist
+```
+
+코드나 `.env` 를 고쳤거나 `uv sync` 를 했다면 다시 시작합니다.
+
+```bash
+launchctl kickstart -k gui/$(id -u)/local.lens.dagster
+```
+
+그만 쓰려면 해제하고 설정 파일을 지웁니다.
+
+```bash
+launchctl bootout gui/$(id -u)/local.lens.dagster
+```
+
+```bash
+rm ~/Library/LaunchAgents/local.lens.dagster.plist
+```
+
+- 등록한 동안에는 `dagster dev` 를 켜지 않습니다. 자동 실행이 둘이 됩니다. 화면은 아래로 봅니다.
+
+```bash
+uv run dagster-webserver
+```
+
+- 출력은 저장하지 않습니다. 오류에 가맹점명이나 금액이 섞일 수 있기 때문입니다. 켜지지 않는 것 같으면 해제한 뒤 터미널에서 `uv run dagster-daemon run` 으로 이유를 봅니다.
+- 다시 시작하거나 해제하는 것은 실행 중인 잡이 없을 때 합니다. 도중에 끄면 그 실행이 "진행 중"으로 남아 최대 30분 동안 다음 실행을 막습니다.
+- `dbt clean` 처럼 Dagster를 끄고 할 일이 있으면 해제(`bootout`)한 뒤 작업하고 다시 등록(`bootstrap`)합니다. 프로세스만 종료하면 저절로 다시 켜집니다.
+- 저장소 폴더를 옮기면 해제하고 처음부터 다시 등록합니다.
 
 ### 모델 문서 보기
 
@@ -243,7 +330,7 @@ mkdir -p data/inbox/health data/raw/reading && uv run python -m zipfile -c data/
 
 기대 결과는 운동 5회 16,050초(중복 1건 제외), 다 읽은 책 3권 640쪽입니다. **실제 기록을 넣기 전에** `data/inbox/health/export.zip`, `data/raw/workout/`, `data/raw/reading/books.csv` 도 지웁니다.
 
-**실제 카드를 넣기 전에** `data/raw/card/sample_card/` 와 `data/warehouse/lens.duckdb` 를 지웁니다. 남겨 두면 가짜 지출이 실제 지출과 함께 집계됩니다.
+**실제 카드를 넣기 전에** `data/raw/card/sample_card/` 와 `data/warehouse/lens.duckdb` 를 지웁니다. 남겨 두면 가짜 지출이 실제 지출과 함께 집계됩니다. 가짜 데이터로 만든 `data/reports/` 의 리포트도 지웁니다.
 
 날씨와 환율은 외부에 요청하지 않고 가짜 응답으로 시험할 수 있습니다. 먼저 `.env` 에 `LENS_OFFLINE=1` 을 적습니다.
 
@@ -276,12 +363,14 @@ uv run pytest
 | [docs/stages/stage-2.md](docs/stages/stage-2.md) | 2단계 설계: 카테고리 분류와 월별 집계 |
 | [docs/stages/stage-3.md](docs/stages/stage-3.md) | 3단계 설계: 파일 감지, 주간 실행, 실패 알림 |
 | [docs/stages/stage-4.md](docs/stages/stage-4.md) | 4단계 설계: 운동, 독서, 날씨, 환율 |
+| [docs/stages/stage-5.md](docs/stages/stage-5.md) | 5단계 설계: 주간 리포트(HTML)와 상시 실행 |
 | [docs/qa/stage-0-report.md](docs/qa/stage-0-report.md) | 0단계 완료 기준 검증 결과 |
 | [docs/qa/stage-1-report.md](docs/qa/stage-1-report.md) | 1단계 완료 기준 검증 결과 |
 | [docs/qa/stage-2-report.md](docs/qa/stage-2-report.md) | 2단계 완료 기준 검증 결과 |
 | [docs/qa/stage-3-report.md](docs/qa/stage-3-report.md) | 3단계 완료 기준 검증 결과 |
 | [docs/qa/stage-4a-report.md](docs/qa/stage-4a-report.md) | 4단계 중 운동, 독서의 완료 기준 검증 결과 |
 | [docs/qa/stage-4b-report.md](docs/qa/stage-4b-report.md) | 4단계 중 날씨, 환율의 완료 기준 검증 결과 |
+| [docs/qa/stage-5-report.md](docs/qa/stage-5-report.md) | 5단계 완료 기준 검증 결과 |
 | [WORK_LOG.md](WORK_LOG.md) | 작업 이력 |
 | [.claude/agents/architect.md](.claude/agents/architect.md) | 설계 담당 에이전트 지침 |
 | [.claude/agents/reviewer.md](.claude/agents/reviewer.md) | 검수 담당 에이전트 지침 |

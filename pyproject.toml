@@ -13,6 +13,7 @@ dependencies = [
     "dbt-core>=1.12.8,<1.13",
     "dbt-duckdb>=1.12.0,<2",
     "duckdb>=2.0.1,<3",
+    "jinja2>=3.1.6,<4",
     "pandera[polars]>=0.37.1,<1",
     "polars[pyarrow]>=2.2.0,<3",
     # dbt와 같은 방식으로 .env 를 읽는다.
@@ -49,4 +50,4 @@ select = ["E", "F", "I", "UP", "B", "TID", "DTZ"]
 
 [tool.mypy]
 strict = true
-files = ["ingestion", "orchestration", "tests"]
+files = ["ingestion", "orchestration", "reports", "tests"]

@@ -1,7 +1,7 @@
 # 001. 도구 버전과 호환성
 
-- 상태: 승인 (2026-12-22). 리포트 도구(4절)는 5단계 설계 직전에 결정
-- 확인 날짜: 2026-12-22. 아래 모든 링크와 버전은 이 날짜에 조회했다.
+- 상태: 승인 (2026-12-22). 리포트 도구(4절)는 2026-12-24에 승인
+- 확인 날짜: 2026-12-22. 아래 모든 링크와 버전은 이 날짜에 조회했다. 4절은 2026-12-23에 다시 조회했다.
 - 대상 환경: macOS arm64, uv 0.14.0, Node v26.13.0, npm 11.20.0
 
 표기: **[확인]** 원문(패키지 메타데이터, 공식 문서, 소스)에서 읽은 사실 / **[추론]** 확인한 사실에서 끌어낸 판단 / **[미확인]** 설치·실행해야 알 수 있음 (7절에 검증 항목으로 정리)
@@ -11,7 +11,7 @@
 1. Python 쪽 스택은 최신 안정 버전끼리 함께 쓸 수 있다. 의존성 제약을 모두 만족하는 조합이 존재한다.
 2. Python은 **3.13** 으로 고정한다.
 3. dbt는 **dbt-core 1.12.x + dbt-duckdb 1.12.0** 으로 가고, 2.x로 넘어가지 않게 상한을 건다.
-4. **Evidence는 확정 스택대로 쓰기 어렵다.** 로컬 DuckDB를 읽는 npm 버전은 폐기 예정으로 안내되고, 새 버전 문서에는 로컬 DuckDB 커넥터가 없다. 5단계 전에 사용자 결정이 필요하다 (4절). 0~4단계는 막히지 않는다.
+4. **Evidence는 확정 스택대로 쓰기 어렵다.** 로컬 DuckDB를 읽는 npm 버전은 폐기 예정으로 안내되고, 새 버전 문서에는 로컬 DuckDB 커넥터가 없다. **Python(Jinja2)으로 HTML을 직접 만들기로 했다. 스택 변경이며 사용자가 승인했다** (4절).
 5. dbt와 Dagster는 사용 통계를 기본으로 외부에 보낸다. "개인 데이터는 로컬 밖으로 나가지 않는다" 원칙에 맞춰 끈다 (5절).
 
 ## 2. 추천 버전
@@ -32,7 +32,7 @@
 | pytest | 9.2.0 | 2026-10-27 | >=3.10 | [PyPI](https://pypi.org/project/pytest/9.2.0/) |
 | ruff | 0.17.8 | 2026-12-17 | >=3.7 | [PyPI](https://pypi.org/project/ruff/0.17.8/) |
 | mypy | 2.5.0 | 2026-12-16 | >=3.10 | [PyPI](https://pypi.org/project/mypy/2.5.0/) |
-| Evidence | 보류 (4절) | - | - | - |
+| jinja2 (리포트, 4절) | 3.1.6 | 2025-03-05 | - | 이미 `uv.lock` 에 있음 ([PyPI](https://pypi.org/project/Jinja2/3.1.6/)) |
 
 - `dagster-duckdb`(0.29.35)는 0단계에 넣지 않는다. 적재는 자체 연결 유틸로 한다. 필요하면 3단계에서 추가하며, 제약은 `dagster==1.13.35` 와 상한 없는 `duckdb` 라서 충돌하지 않는다 **[확인]** ([PyPI](https://pypi.org/project/dagster-duckdb/0.29.35/)).
 - `dagster-duckdb-polars` 는 쓰지 않는다. 같은 이유이고 `polars[pyarrow]` 외에 얻는 것이 없다.
@@ -120,18 +120,19 @@ mypy를 고른 이유는 Python wheel만으로 설치되고 `uv.lock` 하나로 
 
 추천 조합의 의존성 트리에 `pandas` 도 `numpy` 도 없다 **[확인: 메타데이터 대조]**. pandas는 `duckdb[all]`, `polars[pandas]`, `polars[all]`, `polars[sqlalchemy]`, `pandera[pandas]` 같은 extra로만 들어온다. 이 extra들은 쓰지 않는다. `uv.lock` 검사와 ruff의 금지 import 규칙(TID251)으로 막는다.
 
-## 4. Evidence — 사용자 결정 필요
+## 4. 리포트 도구 — Python + Jinja2
 
-### 문제
+### Evidence의 현재 상태 (2026-12-23에 다시 확인)
 
 | | 기존 Evidence (npm) | 새 Evidence (CLI) |
 | --- | --- | --- |
-| 버전 | `@evidence-dev/evidence` 40.1.8 (2026-02-06) 이후 새 버전 없음 | 별도 CLI. 정확한 최신 버전은 미확인 |
-| 상태 | 공식 템플릿의 `npm run dev`, `build` 가 폐기 안내만 출력한다 | 현재 README와 문서가 안내하는 방식 |
-| 로컬 DuckDB 파일 | 지원 | 커넥터 문서에 없음. 외부 기여 PR이 열려 있고 병합되지 않음 |
-| 결과물 | 정적 사이트 | 문서끼리 다르다. 소개는 "정적 사이트로 빌드", 이전 안내는 "빌드 없음, 페이지를 열 때 쿼리 실행". 명령 목록에는 `build` 가 없고 `serve` 가 있다 |
+| 버전 | 여전히 `@evidence-dev/evidence` 40.1.8 (2026-02-06). MIT **[확인]** | 별도 CLI. 정확한 최신 버전은 **[미확인]**. MIT **[확인]** |
+| 상태 | 공식 템플릿의 `npm run dev`, `build` 가 폐기 안내만 출력한다 (2026-12-22 확인) | 현재 README와 문서가 안내하는 방식 |
+| 로컬 DuckDB 파일 | 지원. 단 DuckDB 1.x 포맷 | **아직 안 됨.** 커넥터 목록에 DuckDB가 없다. [PR #3377](https://github.com/evidence-dev/evidence/pull/3377)은 2026-11-11에 열린 뒤 병합도 검토도 없고, 댓글은 자동 댓글 하나뿐이다 **[확인]** |
+| 결과물 | 정적 사이트. 브라우저에서 DuckDB(WASM)로 조회 | 문서끼리 여전히 다르다. README는 "생성된 정적 사이트를 직접 호스팅", 이전 안내는 "빌드 없음, 페이지를 열 때 쿼리 실행". 명령 목록에는 `build` 가 없고 `serve` 가 있다 **[확인]** |
+| 보안 | `@sveltejs/kit` 2.8.4를 정확한 버전으로 고정한다. 2.20.6에서 고친 XSS 취약점([GHSA-6q87-84jw-cjhp](https://github.com/advisories/GHSA-6q87-84jw-cjhp), 중간)의 범위에 든다 **[확인]**. 혼자 보는 정적 파일에서 실제 위험은 작다 **[추론]** | 설치 방법이 원격 스크립트 실행(`curl … \| sh`)이다 **[확인]** |
 
-근거: [npm](https://registry.npmjs.org/@evidence-dev/evidence), [템플릿 package.json](https://github.com/evidence-dev/template/blob/main/package.json), [README](https://github.com/evidence-dev/evidence), [연결 문서](https://docs.evidence.dev/cli/connections), [명령 목록](https://docs.evidence.dev/cli/commands), [이전 안내](https://docs.evidence.dev/migration-guide), [소개](https://docs.evidence.dev/), [DuckDB 커넥터 PR #3377](https://github.com/evidence-dev/evidence/pull/3377), [기존 DuckDB 문서](https://legacy-docs.evidence.dev/core-concepts/data-sources/duckdb/)
+근거: [npm](https://registry.npmjs.org/@evidence-dev/evidence), [템플릿 package.json](https://github.com/evidence-dev/template/blob/main/package.json), [README](https://github.com/evidence-dev/evidence), [문서 목록](https://docs.evidence.dev/llms.txt), [명령 목록](https://docs.evidence.dev/cli/commands), [이전 안내](https://docs.evidence.dev/migration-guide), [기존 DuckDB 문서](https://legacy-docs.evidence.dev/core-concepts/data-sources/duckdb/). 문서 목록의 "Flat Files"가 로컬 파일을 외부로 올리는지는 **[미확인]** 이다.
 
 기존 버전을 쓸 때의 호환성:
 
@@ -140,16 +141,23 @@ mypy를 고른 이유는 Python wheel만으로 설치되고 `uv.lock` 하나로 
 
 ### 대안
 
-| 안 | 장점 | 단점 |
-| --- | --- | --- |
-| A. 기존 Evidence 40.1.8 고정 | SQL + 마크다운 정적 사이트라는 원래 요구에 맞는다 | 10개월 넘게 새 버전이 없고 공식 경로에서 빠졌다. 보안 수정을 기대하기 어렵다 |
-| B. 새 Evidence CLI | 유지보수되는 쪽 | 현재 문서로는 로컬 DuckDB를 못 쓴다. CLI도 사용 통계를 보내므로 꺼야 한다 |
-| C. 다른 도구 | 예: marimo 0.26.1은 Python 기반이고 필수 의존성에 pandas가 없다 ([PyPI](https://pypi.org/project/marimo/0.26.1/)). Observable Framework 1.13.4는 정적 사이트 도구지만 npm 최신 배포가 2026-03-02다 ([npm](https://registry.npmjs.org/@observablehq/framework)) | 스택 변경. 적합성은 아직 검증하지 않았다 |
+| 안 | 유지보수, 라이선스 | 새로 설치할 것 | 외부 요청과 `file://` | DuckDB 2.0.1 | 판단 |
+| --- | --- | --- | --- | --- | --- |
+| A. 기존 Evidence 40.1.8 | 10개월 넘게 새 버전 없음. MIT | Node 패키지 트리 전체 | 외부 요청과 `file://` 동작 모두 **[미확인]** | 직접 못 읽음. Parquet 필요 | 멈춘 도구에 새로 기대게 된다 |
+| B. 새 Evidence CLI | 현재 공식으로 안내하는 쪽. MIT | 별도 실행 파일 | 명령 목록으로 보면 서버(`serve`)가 필요하다 **[추론]**. 사용 통계를 꺼야 한다 | 커넥터 없음 | **지금은 쓸 수 없다** |
+| C1. marimo | 활발. 0.26.1 (2026-12-03). Apache-2.0 | Python 필수 의존성 18개 안팎. pandas 없음 | WASM 내보내기는 `file://` 로 열 수 없고 인터넷이 필요하다 **[확인: [문서](https://docs.marimo.io/guides/exporting/webassembly_html/)]**. 정적 HTML은 JavaScript로 그리며 CDN을 쓰는지는 **[미확인: [문서](https://docs.marimo.io/guides/exporting/static_html/)]** | 가능 **[추론]** | 대화형 노트북이 목적이라 고정된 리포트에는 크다 |
+| C2. Observable Framework | 저장소의 마지막 변경 2026-05-15, 최신 1.13.4 (2026-03-02). ISC | npm 직접 의존성 44개 **[확인: [npm](https://registry.npmjs.org/@observablehq/framework/1.13.4)]** | 공식 안내가 웹 서버로 보라고 한다 ([문서](https://observablehq.com/framework/contributing)) | Parquet 필요 **[추론]** | A와 같은 문제 |
+| C3. Quarto | 활발. 1.11.10 (2026-12-21) **[확인: [릴리스](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.10)]**. 라이선스는 확인하지 않음 | macOS 설치 파일 237MB와 `jupyter` **[확인: [문서](https://quarto.org/docs/computations/python.html)]** | `embed-resources` 로 파일 하나에 담으면 네트워크가 필요 없다 **[확인: [문서](https://quarto.org/docs/output-formats/html-basics.html)]** | 가능 **[추론]** | 다른 도구를 쓴다면 첫 후보. `uv.lock` 밖에서 버전을 따로 관리해야 한다 |
+| **D. Python + Jinja2로 HTML 직접 생성** | Jinja2 3.1.6 (2025-03-05). BSD. PyPI에 알려진 취약점 없음 **[확인: [PyPI](https://pypi.org/pypi/jinja2/3.1.6/json)]** | **없음.** 이미 `uv.lock` 에 있고 타입 정보도 있다 **[확인]** | 스크립트와 외부 자원이 없는 파일 하나. 브라우저가 외부 요청을 막게 할 수 있다 | 같은 Python에서 직접 읽음 | **추천** |
 
-### 추천
+### 결정: D. 확정 스택의 변경이다 (2026-12-24 사용자 승인)
 
-1. **지금은 도구를 확정하지 않고 5단계 설계 직전에 결정한다.** 그때 PR #3377의 병합 여부를 다시 본다. 병합되었고 로컬 전용으로 쓸 수 있으면 B, 아니면 A와 C를 작은 시제품으로 비교한다.
-2. 어느 안이든 통하도록 **리포트는 웨어하우스 파일이 아니라 marts에서 내보낸 Parquet을 읽는다**는 경계를 5단계 설계의 전제로 둔다. 저장 포맷 차이와 파일 잠금 문제를 함께 피한다. A안에서 Parquet을 읽는 방법은 V8에서 확인한다.
+- **무엇이 바뀌나**: 스택 표의 "Evidence (SQL + 마크다운 기반 정적 리포트)"가 "Python + Jinja2 정적 HTML"이 된다. Node와 npm이 필요 없어진다. 설계는 [stage-5.md](../stages/stage-5.md)에 있다.
+- **왜**: 2026-12-22에는 "PR #3377이 병합되고 로컬 전용으로 쓸 수 있으면 새 Evidence, 아니면 다른 안을 비교한다"고 정했다. 병합되지 않았다. 필요한 화면은 표와 가로 막대뿐이라 차트 도구를 들일 이유가 작다. 기존 ruff, mypy, pytest가 리포트에도 그대로 적용된다.
+- **잃는 것**: 필터와 확대 같은 상호작용, 미리 만들어진 차트. 화면을 바꾸려면 템플릿을 직접 고친다.
+- **Parquet 경계는 없앤다.** 2026-12-22에는 도구가 DuckDB 1.x를 쓸 경우를 위해 "marts에서 내보낸 Parquet을 읽는다"를 전제로 두었다. D는 같은 DuckDB 2.0.1을 쓰고, dbt가 끝난 뒤 같은 잡에서 읽기 전용으로 열어 잠금도 겹치지 않는다. 남겨 두면 개인 데이터의 사본만 하나 더 생긴다. "리포트는 marts만 읽는다"는 원칙은 그대로다. A나 C2를 고르면 이 경계가 다시 필요하다.
+- **되돌리기**: 리포트는 marts만 읽으므로 나중에 Evidence가 로컬 DuckDB를 지원하면 `reports/` 만 바꾸면 된다.
+- 가짜 데이터로 만든 화면을 `file://` 로 열어 외부 요청 0건을 확인했다. 방법과 결과는 stage-5의 X1에 있다.
 
 ## 5. 외부 전송 차단
 
@@ -157,7 +165,7 @@ mypy를 고른 이유는 Python wheel만으로 설치되고 `uv.lock` 하나로 
 | --- | --- | --- | --- |
 | dbt 1.x | 사용 통계 전송 켜짐. 실행 정보와 모델 내용의 해시를 보내며, 모델 원문과 이름은 보내지 않는다고 밝힘 ([문서](https://docs.getdbt.com/reference/global-configs/usage-stats)) | `dbt_project.yml` 의 `flags.send_anonymous_usage_stats: false` | 0단계 |
 | Dagster | 사용 통계를 수집하며 끄려면 설정이 필요. 파이프라인이 처리한 데이터와 자산 이름은 수집하지 않는다고 밝힘 ([문서](https://docs.dagster.io/about/telemetry)) | `dagster.yaml` 의 `telemetry.enabled: false` | 3단계에서 적용함 |
-| Evidence CLI | 전송 켜짐 ([문서](https://docs.evidence.dev/cli)) | 채택하면 `EVIDENCE_TELEMETRY_DISABLED=1` | 5단계 |
+| Evidence CLI | 전송 켜짐 ([문서](https://docs.evidence.dev/cli)) | 채택하면 `EVIDENCE_TELEMETRY_DISABLED=1`. 4절에서 D를 골라 해당 없음 | 5단계 |
 
 지출 데이터 자체가 전송된다는 뜻은 아니다. `docs/architecture.md` 의 "외부로 나가는 요청은 공공 API뿐" 이라는 원칙과 맞추기 위한 조치다.
 
@@ -203,7 +211,7 @@ uv run dbt build --project-dir transform --profiles-dir transform
 | V5 | dbt-core 1.12.8 + dbt-duckdb 1.12.0 + duckdb 2.0.1 빌드 | stage-0 AC5 | duckdb 1.5.6 | 통과. PASS=6. 상대 경로 해석은 6절대로 수정 |
 | V6 | mypy strict에서 duckdb, polars, pandera 타입 사용 | stage-0 AC3 | 해당 모듈만 예외 처리하고 이유 기록 | 통과. 예외 설정 없음. `.pl()` 이 `Any` 를 돌려줘 받는 쪽에 타입을 적음 |
 | V7 | dagster, dagster-dbt가 같은 환경에서 import | stage-0 AC1 | 버전 재검토 | 통과. dagster-webserver 포함 |
-| V8 | 기존 Evidence의 Node 26 동작과 Parquet 읽기 | 5단계 시제품 | 4절의 다른 안 | 0단계 범위 밖 |
+| V8 | 기존 Evidence의 Node 26 동작과 Parquet 읽기 | 5단계 시제품 | 4절의 다른 안 | 확인하지 않음. 4절에서 D를 골라 필요 없음 |
 
 ## 8. 버전 갱신 규칙
 

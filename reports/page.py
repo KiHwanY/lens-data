@@ -1,0 +1,100 @@
+"""리포트의 HTML을 만들고 파일로 바꿔 넣는다."""
+
+import os
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+from ingestion import warehouse
+from reports import weekly
+from reports.weekly import Report, ReportError, rounded
+
+# git에서 제외된 폴더. 개인 데이터가 저장소에 들어가지 않게 바꾸는 옵션을 두지 않는다.
+OUTPUT_DIR = warehouse.REPO_ROOT / "data" / "reports"
+LATEST = "latest.html"
+_TEMPLATES = Path(__file__).parent / "templates"
+_WEEKDAYS = "월화수목금토일"
+
+
+def write_latest() -> Path:
+    """마지막으로 끝난 주의 리포트로 바꾼다."""
+    return _write(LATEST, weekly.last_finished_monday())
+
+
+def write_week(monday: date) -> Path:
+    return _write(f"week-{monday.isoformat()}.html", monday)
+
+
+def _write(name: str, monday: date) -> Path:
+    """다 만든 뒤에 한 번에 바꾼다. 실패하면 지난 리포트가 그대로 남는다."""
+    content = render(weekly.build(monday)).encode()
+    target = OUTPUT_DIR / name
+    try:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        handle, temporary = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=OUTPUT_DIR)
+        try:
+            with os.fdopen(handle, "wb") as file:
+                file.write(content)
+            os.replace(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    except OSError:
+        raise ReportError("리포트 파일을 쓸 수 없음") from None
+    return target
+
+
+def render(report: Report) -> str:
+    environment = Environment(
+        loader=FileSystemLoader(_TEMPLATES),
+        autoescape=True,
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    environment.filters.update(won=won, duration=duration, distance=distance, share=share)
+    year = report.sunday.year
+    return environment.get_template("weekly.html").render(
+        report=report,
+        day=lambda value: day(value, year),
+        full_day=full_day,
+        average_minutes=lambda side: duration(rounded(side.seconds, side.days)),
+        average_weeks=weekly.AVERAGE_WEEKS,
+        enough_days=weekly.ENOUGH_DAYS,
+        unclassified=weekly.UNCLASSIFIED,
+        weeks=weekly.WEEKS,
+    )
+
+
+def won(amount: int) -> str:
+    return f"{amount:,}원"
+
+
+def duration(seconds: int) -> str:
+    hours, minutes = divmod(rounded(seconds, 60), 60)
+    if not hours:
+        return f"{minutes}분"
+    return f"{hours}시간 {minutes}분" if minutes else f"{hours}시간"
+
+
+def distance(meters: int | None) -> str:
+    if meters is None:
+        return "모름"
+    tenths = rounded(meters, 100)
+    return f"{tenths // 10:,}.{tenths % 10}km"
+
+
+def share(part: int, whole: int) -> int:
+    """막대의 길이와 비율에 쓰는 백분율. 0과 음수는 0이다."""
+    return max(rounded(100 * part, whole), 0) if whole > 0 else 0
+
+
+def day(value: date, year: int) -> str:
+    """리포트의 해와 다를 때만 연도를 적는다."""
+    text = f"{value.month}월 {value.day}일"
+    return text if value.year == year else f"{value.year}년 {text}"
+
+
+def full_day(value: date) -> str:
+    return f"{value.year}년 {value.month}월 {value.day}일({_WEEKDAYS[value.weekday()]})"

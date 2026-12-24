@@ -10,7 +10,7 @@ import sys
 import urllib.error
 import zipfile
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import date, datetime
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -121,9 +121,9 @@ def test_job_builds_everything_and_is_idempotent(
 ) -> None:
     first = refresh(lens, instance)
     assert first.success
-    assert len(first.get_asset_materialization_events()) == 18
+    assert len(first.get_asset_materialization_events()) == 20
     checks = first.get_asset_check_evaluations()
-    assert len(checks) == 125
+    assert len(checks) == 136
     assert all(check.passed for check in checks)
     assert query(TOTALS) == [(32, 17, 550_900)]
     text = stored(instance, first.run_id)
@@ -605,8 +605,8 @@ def test_other_sources_run_when_one_is_broken(
     export = add_export(raw)
     good = refresh(lens, instance, "workout")
     assert good.success
-    assert len(good.get_asset_materialization_events()) == 17
-    assert len(good.get_asset_check_evaluations()) == 125
+    assert len(good.get_asset_materialization_events()) == 19
+    assert len(good.get_asset_check_evaluations()) == 136
     [event] = good.asset_materializations_for_node("raw__workout_sessions")
     assert {name: item.value for name, item in event.metadata.items()} == {
         "rows": 6,
@@ -650,8 +650,8 @@ def test_api_jobs_do_not_block_the_card_job(
     assert refresh(lens, instance).success
     result = refresh(lens, instance, "fx")
     assert result.success
-    assert len(result.get_asset_materialization_events()) == 17
-    assert len(result.get_asset_check_evaluations()) == 125
+    assert len(result.get_asset_materialization_events()) == 19
+    assert len(result.get_asset_check_evaluations()) == 136
     [event] = result.asset_materializations_for_node("raw__fx_rates_daily")
     assert {name: item.value for name, item in event.metadata.items()} == {
         "rows": 14,
@@ -826,3 +826,101 @@ def test_definitions_do_not_leak_the_database_path(lens: Any) -> None:
     with lens.assets._database_path():
         assert Path(os.environ[warehouse.DUCKDB_PATH_ENV]).is_absolute()
     assert os.environ.get(warehouse.DUCKDB_PATH_ENV) == before
+
+
+def test_report_follows_the_marts(lens: Any) -> None:
+    definition = lens.assets.weekly_report
+    assert definition.op.retry_policy == RetryPolicy(max_retries=3, delay=60)
+    assert definition.asset_deps[AssetKey(["report", "weekly"])] == {
+        AssetKey(["marts", name]) for name in lens.assets.REPORT_MARTS
+    }
+
+
+def test_failed_source_keeps_the_report_and_other_jobs_refresh_it(
+    lens: Any, raw: Path, instance: DagsterInstance, report_folder: Path
+) -> None:
+    result = refresh(lens, instance)
+    assert result.success
+    [event] = result.asset_materializations_for_node("report__weekly")
+    assert not event.metadata
+    latest = report_folder / "latest.html"
+    made = latest.read_bytes()
+    assert "주간 리포트".encode() in made
+
+    (raw / "card/fake_a/2026-03.csv").write_text("비밀가게\n", encoding="utf-8")
+    latest.write_text("지난 리포트", encoding="utf-8")
+    assert not refresh(lens, instance).success
+    assert latest.read_text(encoding="utf-8") == "지난 리포트"
+    assert refresh(lens, instance, "reading").success
+    assert "독서 기록이 없습니다" not in latest.read_text(encoding="utf-8")
+    assert [path.name for path in report_folder.iterdir()] == ["latest.html"]
+
+
+def test_amounts_in_the_report_are_not_stored(
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    report_folder: Path,
+) -> None:
+    monkeypatch.setattr("reports.weekly.last_finished_monday", lambda: date(2026, 2, 9))
+    result = refresh(lens, instance)
+    assert result.success
+    output = capfd.readouterr()
+    text = stored(instance, result.run_id) + output.out + output.err
+    html = (report_folder / "latest.html").read_text(encoding="utf-8")
+    for amount in ("95,400", "84,625", "325,000"):
+        assert amount in html
+        assert amount not in text
+        assert amount.replace(",", "") not in text
+
+
+def test_failed_dbt_keeps_the_report(
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    report_folder: Path,
+) -> None:
+    report_folder.mkdir()
+    latest = report_folder / "latest.html"
+    latest.write_text("지난 리포트", encoding="utf-8")
+
+    def stop(*_: object, **__: object) -> None:
+        raise Failure("dbt 실패", allow_retries=False)
+
+    monkeypatch.setattr(DbtCliResource, "cli", stop)
+    assert not refresh(lens, instance).success
+    assert latest.read_text(encoding="utf-8") == "지난 리포트"
+
+
+@pytest.mark.parametrize(
+    ("error", "retries", "expected"),
+    [
+        (DatabaseBusyError("DB를 열 수 없음"), 3, "DB를 열 수 없음"),
+        (RuntimeError("비밀가게 7777777"), 0, "예상하지 못한 오류: RuntimeError"),
+    ],
+)
+def test_failed_report_is_retried_only_when_useful(
+    lens: Any,
+    raw: Path,
+    instance: DagsterInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    retries: int,
+    expected: str,
+) -> None:
+    def fail() -> None:
+        raise error
+
+    monkeypatch.setattr(RetryPolicy, "calculate_delay", lambda *_: 0)
+    monkeypatch.setattr("reports.page.write_latest", fail)
+    result = refresh(lens, instance)
+    assert not result.success
+    assert count(instance, result.run_id, DagsterEventType.STEP_UP_FOR_RETRY) == retries
+    # 데이터는 이미 갱신됐다.
+    assert count(instance, result.run_id, DagsterEventType.ASSET_MATERIALIZATION) == 19
+    text = stored(instance, result.run_id)
+    assert expected in text
+    assert not [secret for secret in SECRETS if secret in text]

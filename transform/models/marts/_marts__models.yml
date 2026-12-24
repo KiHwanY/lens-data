@@ -75,6 +75,48 @@ models:
         description: 포함된 거래의 가장 늦은 수집 시각
         data_tests: [not_null]
 
+  - name: fct_card_spending_daily
+    description: >
+      날짜별 카드사별 카테고리별 지출. 주간 리포트가 쓴다. 달로 더하면 fct_card_spending_monthly와 같다.
+      거래가 없는 조합은 행이 없고, 분류되지 않은 지출은 '미분류'로 남는다.
+    data_tests:
+      - unique:
+          name: unique_fct_card_spending_daily_key
+          arguments:
+            column_name: "(transacted_date || '|' || _source || '|' || category)"
+    columns:
+      - name: transacted_date
+        description: 거래의 KST 날짜
+        data_tests: [not_null]
+      - name: _source
+        description: 카드사 식별자
+        data_tests: [not_null]
+      - name: category
+        description: 카테고리 또는 '미분류'
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('card_categories')
+                field: category
+              config:
+                where: "category <> '미분류'"
+      - name: spend_krw
+        description: 지출 (원 단위 정수). 그날의 취소가 더 크면 음수일 수 있다
+        data_tests: [not_null]
+      - name: unconverted_count
+        description: 원화 금액이 없어 합계에서 빠진 거래 수
+        data_tests: [not_null]
+      - name: estimated_krw
+        description: 원화 금액이 없는 거래의 추정 합(원). spend_krw에 들어 있지 않으며 청구액과 다르다. 없으면 0
+        data_tests: [not_null]
+      - name: unestimated_count
+        description: unconverted_count 중 환율이 없어 추정도 못 한 거래 수
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: 포함된 거래의 가장 늦은 수집 시각
+        data_tests: [not_null]
+
   - name: fct_workout_daily
     description: >
       날짜별 종목별 운동량. 중복 기록은 합계에서 뺀다. 운동이 없는 날은 행이 없다.
