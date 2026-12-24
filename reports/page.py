@@ -9,13 +9,30 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from ingestion import warehouse
 from reports import weekly
-from reports.weekly import Report, ReportError, rounded
+from reports.weekly import CategoryRow, Report, ReportError, rounded
 
 # git에서 제외된 폴더. 개인 데이터가 저장소에 들어가지 않게 바꾸는 옵션을 두지 않는다.
 OUTPUT_DIR = warehouse.REPO_ROOT / "data" / "reports"
 LATEST = "latest.html"
 _TEMPLATES = Path(__file__).parent / "templates"
 _WEEKDAYS = "월화수목금토일"
+# 카테고리마다 색을 고정한다. 주마다 순위가 바뀌어도 같은 색이다. 여기 없는 이름은 회색이다.
+_TONES = {
+    name: number
+    for number, name in enumerate(
+        (
+            "교통·차량",
+            "외식",
+            "문화·여가",
+            "여행",
+            "카페·간식",
+            "마트·편의점",
+            "쇼핑",
+            "의료·건강",
+        ),
+        start=1,
+    )
+}
 
 
 def write_latest() -> Path:
@@ -68,6 +85,10 @@ def render(report: Report, following: date | None = None) -> str:
         enough_days=weekly.ENOUGH_DAYS,
         unclassified=weekly.UNCLASSIFIED,
         weeks=weekly.WEEKS,
+        won=won,
+        duration=duration,
+        tone=tone,
+        slices=slices(report.categories),
     )
 
 
@@ -92,6 +113,29 @@ def distance(meters: int | None) -> str:
 def share(part: int, whole: int) -> int:
     """막대의 길이와 비율에 쓰는 백분율. 0과 음수는 0이다."""
     return max(rounded(100 * part, whole), 0) if whole > 0 else 0
+
+
+def tone(category: str) -> str:
+    """카테고리의 CSS 색 이름."""
+    return f"var(--c{_TONES.get(category, 0)})"
+
+
+def slices(rows: list[CategoryRow]) -> list[tuple[str, int, str]]:
+    """도넛의 (카테고리, 백분율, CSS 색 구간). 0과 음수는 그릴 수 없어 뺀다."""
+    shown = [(row.name, row.spending.krw) for row in rows if row.spending.krw > 0]
+    total = sum(krw for _, krw in shown)
+    result, before = [], 0
+    for name, krw in shown:
+        # 0.1% 단위의 정수로 계산해 조각 사이가 벌어지거나 겹치지 않게 한다.
+        start, end = (rounded(1000 * edge, total) for edge in (before, before + krw))
+        # 조각 사이의 빈틈. 하나뿐이면 끊지 않고, 아주 작은 조각은 가리지 않는다.
+        gap = 5 if len(shown) > 1 and end - start > 10 else 0
+        area = f"{tone(name)} {start / 10}% {(end - gap) / 10}%"
+        if gap:
+            area += f", var(--card) {(end - gap) / 10}% {end / 10}%"
+        result.append((name, share(krw, total), area))
+        before += krw
+    return result
 
 
 def day(value: date, year: int) -> str:

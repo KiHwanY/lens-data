@@ -1,5 +1,14 @@
-{% macro bar(value, largest) %}
-{% if value > 0 %}<span class="bar" style="width:{{ value | share(largest) }}%"></span>{% endif %}
+{# 글자는 아래 표에 있다. 이 그림은 화면 낭독기에서 숨기고, 값은 속성으로만 넣는다. #}
+{% macro columns(rows, field, written, empty) %}
+{% set largest = rows | map(attribute=1) | select | map(attribute=field) | max %}
+<div class="columns" aria-hidden="true">
+{% for week, item in rows %}
+<div data-week="{{ week.month }}/{{ week.day }}"{% if week == report.monday %} class="now"{% endif %}>
+{%- if not item %}<i class="none" data-value="{{ empty }}"></i>
+{%- elif item[field] <= 0 %}<i class="flat" data-value="{{ written(item[field]) }}"></i>
+{%- else %}<i style="height:{{ item[field] | share(largest) }}%" data-value="{{ written(item[field]) }}"></i>{% endif %}</div>
+{% endfor %}
+</div>
 {% endmacro %}
 {% macro estimate(spending) %}
 {% if spending.estimated_count %}추정 {{ spending.estimated_krw | won }}{% endif %}
@@ -18,40 +27,166 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lens 주간 리포트</title>
 <style>
-:root { color-scheme: light dark; --bg: #fff; --ink: #191919; --sub: #666; --line: #e4e4e4; --bar: #257de0; --box: #fdf5e3; }
+:root {
+  color-scheme: light dark;
+  --bg: #eef1f8; --card: #fff; --ink: #14172a; --sub: #5b6178; --line: #e3e6f0; --track: #edf0f7;
+  --spend: #e8590c; --spend-2: #ffa54c; --move: #00876c; --move-2: #2fd6b0; --read: #6a4ce2; --read-2: #b39dff;
+  --c0: #8b90a5; --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; --glow: 16%;
+  --box: #fff6dd; --box-line: #f2a600; --shadow: 0 1px 2px #1a204014, 0 12px 32px #1a204012;
+}
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #191919; --ink: #efefef; --sub: #9c9c9c; --line: #383838; --bar: #338ced; --box: #332b18; }
+  :root {
+    --bg: #0b0d17; --card: #151827; --ink: #f1f3fb; --sub: #a0a6bd; --line: #272b3f; --track: #1f2336;
+    --spend: #ff8a3d; --spend-2: #ffc07a; --move: #1cc79f; --move-2: #7df0d3; --read: #a08cff; --read-2: #d0c5ff;
+    --c0: #7d8299; --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263; --glow: 34%;
+    --box: #2c2412; --box-line: #d28e05; --shadow: 0 0 0 1px #ffffff0a;
+  }
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 760px; padding: 32px 20px 64px; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, "Apple SD Gothic Neo", sans-serif; word-break: keep-all; }
-h1 { font-size: 26px; margin: 0; }
-h2 { font-size: 19px; margin: 44px 0 8px; }
-h3 { font-size: 14px; color: var(--sub); margin: 22px 0 4px; }
-p { margin: 4px 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, "Apple SD Gothic Neo", sans-serif; word-break: keep-all; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+main > * { grid-column: 1 / -1; }
+main > .half { grid-column: span 1; }
+h1, h2, h3, p { margin: 0; }
+h2 { display: flex; align-items: center; gap: 10px; font-size: 23px; letter-spacing: -.02em; margin-bottom: 14px; }
+h2::before { content: ""; width: 20px; height: 20px; border-radius: 50%; border: 5px solid var(--tone); border-right-color: var(--tone-2); border-top-color: var(--tone-2); }
+h3 { font-size: 14px; color: var(--sub); margin: 26px 0 8px; }
+p + p { margin-top: 4px; }
 a { color: inherit; }
 .sub, .note, thead th { color: var(--sub); }
-.note { font-size: 14px; }
-.box { background: var(--box); border-radius: 8px; padding: 14px 18px; margin-top: 22px; }
-.totals { display: flex; gap: 40px; flex-wrap: wrap; }
-.totals b { display: block; font-size: 30px; line-height: 1.3; }
-.totals .sub b { font-weight: 500; }
+.note { font-size: 14px; margin-top: 10px; }
+
+.hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 32px; padding: 56px; color: #fff; background: #0b0d2b; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px; align-items: center; }
+.hero::before { content: ""; position: absolute; inset: -30%; z-index: -1; background: radial-gradient(circle at 82% 34%, #ff7a2fd9, #ff7a2f00 28%), radial-gradient(circle at 66% 80%, #ea2f8fd9, #ea2f8f00 34%), radial-gradient(circle at 20% 22%, #2f6bffcc, #2f6bff00 38%), radial-gradient(circle at 40% 84%, #00b894a6, #00b89400 28%), radial-gradient(circle at 48% 34%, #7a3cffb3, #7a3cff00 30%); }
+.hero::after { content: ""; position: absolute; right: calc(56px + 190px); top: 50%; width: 1100px; height: 1100px; z-index: -1; translate: 50% -50%; border-radius: 50%; background: repeating-radial-gradient(circle, #0000 0 62px, #ffffff1f 63px 64px); }
+.hero h1 { font-size: clamp(40px, 7vw, 80px); line-height: 1.05; letter-spacing: -.04em; font-weight: 800; }
+.hero .when { font-size: 20px; margin-top: 16px; }
+.hero .note { color: #dfe3f7; max-width: 46ch; }
+.facts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.facts p { margin: 0; --tone: #2fe0ba; padding: 14px 22px; border-radius: 18px; background: #090b24bf; border: 1px solid #ffffff2e; border-left: 5px solid var(--tone); font-size: 14px; color: #dfe3f7; }
+.facts .read { --tone: #b39dff; }
+.facts b { display: block; font-size: 26px; letter-spacing: -.02em; line-height: 1.35; color: #fff; }
+.lens { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1; justify-self: center; display: grid; place-content: center; text-align: center; border-radius: 50%; background: radial-gradient(circle at 34% 26%, #39407a, #0a0c26 62%); box-shadow: 0 0 90px #ff5fa173, 0 0 30px #8a63ff80, inset 0 0 50px #000000a6; }
+.lens::before, .lens::after { content: ""; position: absolute; border-radius: 50%; }
+.lens::before { inset: 0; background: conic-gradient(from 210deg, #ff9b45, #ff4f8b, #8a63ff, #2f8bff, #1fd3ae, #ffd166, #ff9b45); -webkit-mask: radial-gradient(closest-side, #0000 91%, #000 92%); mask: radial-gradient(closest-side, #0000 91%, #000 92%); }
+.lens::after { inset: 9%; border: 1px solid #ffffff38; }
+.lens span { font-size: 15px; color: #dfe3f7; }
+.lens b { font-size: 46px; line-height: 1.25; letter-spacing: -.03em; font-weight: 800; }
+
+.card { --tone: var(--sub); --tone-2: var(--line); background: radial-gradient(circle at 100% 0, color-mix(in srgb, var(--tone) var(--glow), transparent), transparent 60%), var(--card); border-radius: 28px; padding: 30px; box-shadow: var(--shadow); min-width: 0; }
+.spend { --tone: var(--spend); --tone-2: var(--spend-2); }
+.move { --tone: var(--move); --tone-2: var(--move-2); }
+.read { --tone: var(--read); --tone-2: var(--read-2); }
+.box { background: var(--box); border: 1px solid var(--box-line); border-radius: 20px; padding: 18px 24px; }
+.box .note { margin-top: 0; }
+.box .note + p { margin-top: 12px; }
+.totals { display: flex; gap: 48px; flex-wrap: wrap; }
+.totals p { margin: 0; }
+.totals b { display: block; font-size: 42px; line-height: 1.3; letter-spacing: -.03em; font-weight: 800; }
+.totals .sub b { font-size: 26px; line-height: 1.95; font-weight: 500; }
+.lead { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.lead .sub { font-size: 14px; font-weight: 400; letter-spacing: 0; }
+
+.columns { display: flex; gap: 2.2%; height: 220px; padding: 30px 0 26px; }
+.columns div { position: relative; flex: 1; max-width: 64px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+.columns div::after { content: attr(data-week); position: absolute; top: calc(100% + 6px); left: 0; right: 0; text-align: center; font-size: 12px; line-height: 1.3; color: var(--sub); }
+.columns i { position: relative; display: block; width: 100%; max-width: 44px; margin: 0 auto; min-height: 3px; border-radius: 8px 8px 0 0; background: linear-gradient(var(--tone-2), var(--tone)); opacity: .55; }
+.columns .now i, .columns div:hover i { opacity: 1; }
+.columns .now i:not(.none, .flat) { box-shadow: 0 0 26px color-mix(in srgb, var(--tone) 55%, transparent); }
+.columns .now::after { color: var(--ink); font-weight: 700; }
+.columns i.flat { background: none; min-height: 0; }
+.columns i.none { height: 14px; background: none; border: 1px dashed var(--sub); border-bottom: 0; }
+.columns i::after { content: attr(data-value); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); font: 600 13px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; color: var(--ink); white-space: nowrap; visibility: hidden; }
+.columns .now i::after, .columns div:hover i::after { visibility: visible; }
+.columns:has(div:hover) .now:not(:hover) i::after { visibility: hidden; }
+.columns div:last-child:not(:first-child) i::after { left: auto; right: 0; transform: none; }
+
+.donut { position: relative; width: 236px; aspect-ratio: 1; margin: 6px auto 20px; border-radius: 50%; display: grid; place-content: center; text-align: center; }
+.donut::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--slices); -webkit-mask: radial-gradient(closest-side, #0000 66%, #000 67%); mask: radial-gradient(closest-side, #0000 66%, #000 67%); }
+.donut::after { content: attr(data-share); font-size: 40px; line-height: 1.15; font-weight: 800; letter-spacing: -.03em; }
+.donut i { font-style: normal; color: var(--sub); }
+.donut i::after { content: attr(data-name); }
+.dot { display: inline-block; width: 12px; height: 12px; margin-right: 9px; border-radius: 4px; }
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; }
+.split > * { min-width: 0; }
+.split .columns { height: 250px; }
+.rings { display: flex; justify-content: space-around; gap: 16px; margin: 14px 0 18px; }
+.rings div { position: relative; width: 150px; aspect-ratio: 1; margin-bottom: 30px; display: grid; place-content: center; font-size: 32px; font-weight: 800; letter-spacing: -.03em; }
+.rings div::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--fill) var(--part), var(--track) 0); -webkit-mask: radial-gradient(closest-side, #0000 76%, #000 77%); mask: radial-gradient(closest-side, #0000 76%, #000 77%); }
+.rings div::after { content: attr(data-share); }
+.rings i { position: absolute; top: calc(100% + 8px); left: -20px; right: -20px; text-align: center; font: 14px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; letter-spacing: 0; color: var(--sub); }
+.rings i::after { content: attr(data-name); }
+.shelf { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 4px; margin-top: 22px; }
+.shelf i { width: 20px; height: 84px; border-radius: 4px 4px 1px 1px; border-bottom: 4px solid var(--line); background: linear-gradient(#0000 14%, #ffffff8c 0 18%, #0000 0 78%, #ffffff8c 0 82%, #0000 0), color-mix(in srgb, var(--tone) 55%, var(--card)); }
+.shelf i:nth-child(3n) { background-color: color-mix(in srgb, var(--tone-2) 75%, var(--card)); }
+.shelf i:nth-child(4n) { height: 74px; }
+.shelf i:nth-child(5n + 2) { height: 92px; }
+.shelf .now { background-color: var(--tone); box-shadow: 0 0 20px color-mix(in srgb, var(--tone) 60%, transparent); }
 .scroll { overflow-x: auto; }
-.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
-th, td { padding: 6px 0 6px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
+th, td { padding: 9px 0 9px 14px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
+tbody tr:last-child > * { border-bottom: 0; }
 th:first-child { text-align: left; padding-left: 0; }
 thead th { font-size: 13px; }
-.now th, .now td { font-weight: 600; }
-.bars { width: 40%; min-width: 90px; }
-.bar { display: block; height: 12px; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
+.now th, .now td { font-weight: 700; }
+details { margin-top: 14px; }
+summary { width: fit-content; cursor: pointer; padding: 6px 14px; border-radius: 999px; background: var(--track); font-size: 14px; }
+summary:focus-visible, a:focus-visible { outline: 3px solid var(--tone); outline-offset: 2px; }
+details .scroll { margin-top: 10px; }
+.big { margin-top: 10px; padding: 14px 18px; border-radius: 14px; background: var(--track); border: 1px solid var(--tone); }
+
+@media (min-width: 761px) {
+  /* 옆 카드가 더 길면 막대가 남는 높이를 채운다. */
+  .card.half, .split > div { display: flex; flex-direction: column; }
+  .card.half .columns, .split .columns { flex: 1 0 220px; max-height: 460px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .columns i { animation: rise .7s cubic-bezier(.2, .8, .2, 1) backwards; }
+    .lens::before { animation: turn 40s linear infinite; }
+}
+@keyframes rise { from { clip-path: inset(100% -60px 0); } to { clip-path: inset(-40px -60px 0); } }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (max-width: 760px) {
+  main { padding: 12px 12px 40px; gap: 14px; }
+  main > .half { grid-column: 1 / -1; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .split .columns { height: 180px; }
+  .hero::after { right: 50%; top: auto; bottom: -350px; translate: 50% 0; }
+  .totals { gap: 12px 36px; }
+  .totals b { font-size: 36px; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 30px 22px; }
+  .hero .when { font-size: 16px; }
+  .lens { max-width: 280px; }
+  .lens b { font-size: 36px; }
+  .card { padding: 22px 18px; }
+  .columns { height: 180px; }
+  .columns div::after { font-size: 11px; }
+}
+@media print { .hero, .columns i, .lens::before, .donut::before, .rings div::before, .shelf i, .dot { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .card { break-inside: avoid; } }
 </style>
 </head>
 <body>
+<main>
+<header class="hero">
+<div>
 <h1>주간 리포트</h1>
-<p class="sub">{{ full_day(report.monday) }} ~ {{ full_day(report.sunday) }}</p>
+<p class="when">{{ full_day(report.monday) }} ~ {{ full_day(report.sunday) }}</p>
 {% if following %}
 <p class="note">다음 리포트는 {{ full_day(following) }}에 나옵니다. 자동 실행을 켰는데 그날이 지나도 이 화면이면 실행이 멈춘 것입니다.</p>
 {% endif %}
+<div class="facts">
+<p class="move">운동<b>{% if report.exercise %}{{ report.exercise.sessions }}회{% if report.exercise.sessions %} {{ report.exercise.seconds | duration }}{% endif %}{% else %}기록 없음{% endif %}</b></p>
+<p class="read">독서<b>{% if not report.has_books %}기록 없음{% elif report.books_week.count %}{{ report.books_week.count }}권{% else %}끝낸 책 없음{% endif %}</b></p>
+</div>
+</div>
+<div class="lens">
+<span>지출</span>
+<b>{{ report.spending.krw | won if report.spending else "내역 없음" }}</b>
+{% if report.spending and (report.spending.estimated_count or report.spending.unestimated_count) %}
+<span>해외 결제 {{ report.spending.estimated_count + report.spending.unestimated_count }}건 별도</span>
+{% endif %}
+</div>
+</header>
 {% if report.late_cards or report.late_feeds %}
 <div class="box">
 <p><b>확인할 것</b></p>
@@ -70,6 +205,7 @@ thead th { font-size: 13px; }
 </div>
 {% endif %}
 
+<section class="card spend half">
 <h2>지출</h2>
 {% set known = report.card_weeks | map(attribute=1) | select | list %}
 {% if not known %}
@@ -84,16 +220,18 @@ thead th { font-size: 13px; }
 {%- if 0 < report.average_weeks < average_weeks %}내역이 있는 {{ report.average_weeks }}주만 계산{% endif %}</p>
 </div>
 <h3>최근 {{ weeks }}주</h3>
+{{ columns(report.card_weeks, "krw", won, "내역 없음") }}
+<details><summary>주별 금액 보기</summary>
 <div class="scroll"><table>
-<thead><tr><th scope="col">주의 시작</th><th><span class="hidden">막대</span></th><th scope="col">지출</th><th scope="col">추정(별도)</th></tr></thead>
+<thead><tr><th scope="col">주의 시작</th><th scope="col">지출</th><th scope="col">추정(별도)</th></tr></thead>
 <tbody>
-{% set largest = known | map(attribute="krw") | max %}
 {% for week, item in report.card_weeks %}
 <tr{% if week == report.monday %} class="now"{% endif %}><th scope="row">{{ day(week) }}</th>
-{%- if item %}<td class="bars">{{ bar(item.krw, largest) }}</td><td>{{ item.krw | won }}</td><td class="sub">{{ estimate(item) }}</td>
-{%- else %}<td class="bars"></td><td class="sub">내역 없음</td><td></td>{% endif %}</tr>
+{%- if item %}<td>{{ item.krw | won }}</td><td class="sub">{{ estimate(item) }}</td>
+{%- else %}<td class="sub">내역 없음</td><td></td>{% endif %}</tr>
 {% endfor %}
 </tbody></table></div>
+</details>
 {% if known | map(attribute="estimated_count") | sum %}
 <p class="note">추정은 원화 금액이 아직 없는 해외 결제를 <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">유럽중앙은행 환율</a>로 어림한 값입니다. 지출에 들어 있지 않으며 청구액과 다릅니다.</p>
 {% endif %}
@@ -104,19 +242,26 @@ thead th { font-size: 13px; }
 <p class="note">취소가 더 많은 주는 음수이고 막대가 없습니다.</p>
 {% endif %}
 {% endif %}
+</section>
 
+<section class="card spend half">
 <h2>카테고리</h2>
 {% if not report.categories %}
 <p>이 주와 직전 {{ average_weeks }}주에 표시할 지출이 없습니다.</p>
 {% else %}
+{% if slices %}
+<div class="donut" aria-hidden="true" data-share="{{ slices[0][1] }}%" style="--slices:conic-gradient({{ slices | map(attribute=2) | join(', ') }})"><i data-name="{{ slices[0][0] }}"></i></div>
+{% endif %}
 <div class="scroll"><table>
-<thead><tr><th scope="col">카테고리</th><th><span class="hidden">막대</span></th><th scope="col">이 주</th><th scope="col">직전 {{ average_weeks }}주 평균</th><th scope="col">추정(별도)</th></tr></thead>
+<thead><tr><th scope="col">카테고리</th><th scope="col">이 주</th><th scope="col">직전 {{ average_weeks }}주 평균</th><th scope="col">추정(별도)</th></tr></thead>
 <tbody>
-{% set largest = report.categories | map(attribute="spending.krw") | max %}
 {% for row in report.categories %}
-<tr><th scope="row">{{ row.name }}</th><td class="bars">{{ bar(row.spending.krw, largest) }}</td><td>{{ row.spending.krw | won if report.spending else "-" }}</td><td class="sub">{{ "-" if row.average is none else row.average | won }}</td><td class="sub">{{ estimate(row.spending) }}</td></tr>
+<tr><th scope="row"><i class="dot" style="background:{{ tone(row.name) }}"></i>{{ row.name }}</th><td>{{ row.spending.krw | won if report.spending else "-" }}</td><td class="sub">{{ "-" if row.average is none else row.average | won }}</td><td class="sub">{{ estimate(row.spending) }}</td></tr>
 {% endfor %}
 </tbody></table></div>
+{% if slices and report.categories | map(attribute="spending.krw") | min < 0 %}
+<p class="note">취소가 더 많은 카테고리는 원 그래프에 없습니다.</p>
+{% endif %}
 {% if report.categories[-1].name == unclassified %}
 <p class="note">{{ unclassified }}는 분류 규칙을 더하면 나뉩니다.</p>
 {% endif %}
@@ -124,10 +269,12 @@ thead th { font-size: 13px; }
 {% if report.big_days %}
 <h3>평소보다 큰 지출</h3>
 {% for big in report.big_days %}
-<p>{{ big.category }} {{ big.krw | won }} ({{ day(big.date) }}). {% if big.previous is none %}앞의 {{ weeks - 1 }}주 내역에는 이 카테고리의 지출이 없습니다.{% else %}최근 {{ weeks }}주에서 하루로는 가장 큽니다.{% if big.previous > 0 %} 그전 최고는 {{ big.previous | won }}입니다.{% endif %}{% endif %}</p>
+<p class="big">{{ big.category }} {{ big.krw | won }} ({{ day(big.date) }}). {% if big.previous is none %}앞의 {{ weeks - 1 }}주 내역에는 이 카테고리의 지출이 없습니다.{% else %}최근 {{ weeks }}주에서 하루로는 가장 큽니다.{% if big.previous > 0 %} 그전 최고는 {{ big.previous | won }}입니다.{% endif %}{% endif %}</p>
 {% endfor %}
 {% endif %}
+</section>
 
+<section class="card move">
 <h2>운동과 날씨</h2>
 {% if report.workout_range is none %}
 <p>운동 기록이 없습니다.</p>
@@ -135,31 +282,44 @@ thead th { font-size: 13px; }
 {% set first, last = report.workout_range %}
 {% set exercise = report.exercise %}
 {% if not exercise %}
-<p>이 주: 기록 없음 ({% if last < report.monday %}마지막 운동 {{ day(last) }}{% else %}첫 운동 {{ day(first) }}{% endif %})</p>
+<p class="lead">이 주: 기록 없음 ({% if last < report.monday %}마지막 운동 {{ day(last) }}{% else %}첫 운동 {{ day(first) }}{% endif %})</p>
 {% elif not exercise.sessions %}
-<p>이 주: 0회</p>
+<p class="lead">이 주: 0회</p>
 {% else %}
-<p>이 주: {{ exercise.sessions }}회, {{ exercise.seconds | duration }}, {{ exercise.distance_m | distance }}</p>
+<p class="lead">이 주: {{ exercise.sessions }}회, {{ exercise.seconds | duration }}, {{ exercise.distance_m | distance }}</p>
 <p class="note">{% for name, item in report.activities %}{{ name }} {{ item.sessions }}회 {{ item.seconds | duration }}{% if item.distance_m is not none %} {{ item.distance_m | distance }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
+<div class="split">
 {% set known = report.workout_weeks | map(attribute=1) | select | list %}
 {% if known %}
+<div>
 <h3>최근 {{ weeks }}주 (막대는 시간)</h3>
+{{ columns(report.workout_weeks, "seconds", duration, "기록 없음") }}
+<details><summary>주별 운동 보기</summary>
 <div class="scroll"><table>
-<thead><tr><th scope="col">주의 시작</th><th><span class="hidden">막대</span></th><th scope="col">횟수</th><th scope="col">시간</th><th scope="col">거리</th></tr></thead>
+<thead><tr><th scope="col">주의 시작</th><th scope="col">횟수</th><th scope="col">시간</th><th scope="col">거리</th></tr></thead>
 <tbody>
-{% set largest = known | map(attribute="seconds") | max %}
 {% for week, item in report.workout_weeks %}
 <tr{% if week == report.monday %} class="now"{% endif %}><th scope="row">{{ day(week) }}</th>
-{%- if not item %}<td class="bars"></td><td class="sub">기록 없음</td><td></td><td></td>
-{%- elif not item.sessions %}<td class="bars"></td><td>0회</td><td></td><td></td>
-{%- else %}<td class="bars">{{ bar(item.seconds, largest) }}</td><td>{{ item.sessions }}회</td><td>{{ item.seconds | duration }}</td><td>{{ item.distance_m | distance }}</td>{% endif %}</tr>
+{%- if not item %}<td class="sub">기록 없음</td><td></td><td></td>
+{%- elif not item.sessions %}<td>0회</td><td></td><td></td>
+{%- else %}<td>{{ item.sessions }}회</td><td>{{ item.seconds | duration }}</td><td>{{ item.distance_m | distance }}</td>{% endif %}</tr>
 {% endfor %}
 </tbody></table></div>
+</details>
+</div>
 {% endif %}
 {% set weather = report.weather %}
 {% if weather.has_weather %}
+<div>
 <h3>비 온 날과 아닌 날 (최근 1년, 하루 단위)</h3>
+{% if weather.is_enough %}
+<div class="rings" aria-hidden="true">
+{% for name, side, fill in [("비나 눈이 온 날", weather.wet, "var(--c1)"), ("오지 않은 날", weather.dry, "var(--c4)")] %}
+<div data-share="{{ side.active_days | share(side.days) }}%" style="--fill:{{ fill }};--part:{{ side.active_days | share(side.days) }}%"><i data-name="{{ name }} 중 운동한 날"></i></div>
+{% endfor %}
+</div>
+{% endif %}
 <div class="scroll"><table>
 <thead><tr><th scope="col">날씨</th><th scope="col">날 수</th><th scope="col">운동한 날</th><th scope="col">하루 평균 운동 시간</th></tr></thead>
 <tbody>
@@ -174,20 +334,35 @@ thead th { font-size: 13px; }
 {% endif %}
 <p class="note">같은 날의 기록을 나눠 본 것이며, 날씨 때문이라는 뜻은 아닙니다. 하루 강수량 1mm 이상 기준이고 평균에는 쉰 날도 들어 있습니다.{% if weather.unknown_days %} 날씨를 모르는 {{ weather.unknown_days }}일은 뺐습니다.{% endif %}</p>
 <p class="note">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, 하루 단위로 묶어 계산함)</p>
+</div>
 {% elif weather.unknown_days %}
 <p class="note">날씨를 받지 않아 비 온 날과 비교하지 않습니다.</p>
 {% endif %}
+</div>
 {% endif %}
+</section>
 
+<section class="card read{% if report.freshness %} half{% endif %}">
 <h2>독서</h2>
 {% if not report.has_books %}
 <p>독서 기록이 없습니다.</p>
 {% else %}
-<p>이 주: {% if report.books_week.count %}{{ books(report.books_week) }}{% else %}끝낸 책 없음{% endif %}</p>
+<p class="lead">이 주: {% if report.books_week.count %}{{ books(report.books_week) }}{% else %}끝낸 책 없음{% endif %}</p>
 <p>{{ report.sunday.year }}년: {{ books(report.books_year) }}</p>
+{% if report.books_year.count %}
+{# 책 한 권이 한 칸. 높이와 색에는 뜻이 없고, 이 주에 끝낸 책만 진하다. #}
+<div class="shelf" aria-hidden="true">
+{% for number in range(report.books_year.count) %}
+<i{% if number >= report.books_year.count - report.books_week.count %} class="now"{% endif %}></i>
+{% endfor %}
+</div>
+{% endif %}
 {% endif %}
 
+</section>
+
 {% if report.freshness %}
+<section class="card half">
 <h2>데이터 기준일</h2>
 <div class="scroll"><table>
 <thead><tr><th scope="col">자료</th><th scope="col">마지막 기록</th><th scope="col">마지막으로 바뀐 날</th></tr></thead>
@@ -196,6 +371,8 @@ thead th { font-size: 13px; }
 <tr><th scope="row">{{ item.name }}</th><td>{{ day(item.last) }}</td><td>{{ day(item.changed) }}</td></tr>
 {% endfor %}
 </tbody></table></div>
+</section>
 {% endif %}
+</main>
 </body>
 </html>

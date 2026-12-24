@@ -19,7 +19,7 @@ from ingestion.__main__ import main as ingest
 from ingestion.errors import DatabaseBusyError
 from reports import page, weekly
 from reports.__main__ import main
-from reports.weekly import BigDay, Books, Exercise, ReportError, Spending, WeatherSide
+from reports.weekly import BigDay, Books, CategoryRow, Exercise, ReportError, Spending, WeatherSide
 
 REPO = warehouse.REPO_ROOT
 FIXTURES = REPO / "tests" / "fixtures"
@@ -607,6 +607,52 @@ def test_queries_read_only_marts() -> None:
         assert set(re.findall(r"FROM\s+(\w+)\.", query)) == {"marts"}
         assert len(re.findall(r"\bFROM\b", query)) == 1
         assert "JOIN" not in query
+
+
+def test_columns_show_each_week_without_hiding_missing_or_negative(
+    marts: duckdb.DuckDBPyConnection,
+) -> None:
+    for day, amount in (("2026-01-19", 40_000), ("2026-02-02", -5_000), ("2026-02-09", 10_000)):
+        add_card(marts, day, "fake_a", amount, 0, 0, 0)
+    marts.close()
+    html = page.render(weekly.build(date(2026, 2, 9)))
+    chart = html.split('<div class="columns" aria-hidden="true">')[1].split("<details>")[0]
+    assert re.findall(r'data-week="([^"]+)"( class="now")?><i ([^>]+)>', chart) == [
+        ("1/19", "", 'style="height:100%" data-value="40,000원"'),
+        ("1/26", "", 'class="none" data-value="내역 없음"'),
+        ("2/2", "", 'class="flat" data-value="-5,000원"'),
+        ("2/9", ' class="now"', 'style="height:25%" data-value="10,000원"'),
+    ]
+    # 그림에만 있는 값이 없도록 같은 값을 표의 글자로도 적는다.
+    table = plain("</style>" + html.split("<details>")[1].split("</details>")[0])
+    for row in ("1월 19일 40,000원", "1월 26일 내역 없음", "2월 2일 -5,000원", "2월 9일 10,000원"):
+        assert row in table
+
+
+def test_donut_shares_fixed_colors_and_skips_refunds() -> None:
+    rows = [
+        CategoryRow(name, Spending(krw=krw), None)
+        for name, krw in (("쇼핑", 60_000), ("외식", 39_900), ("교육", 100), ("여행", -5_000))
+    ]
+    # 교육은 정한 색이 없어 회색이고, 아주 작아 빈틈을 두지 않는다. 취소가 많은 여행은 없다.
+    assert page.slices(rows) == [
+        ("쇼핑", 60, "var(--c7) 0.0% 59.5%, var(--card) 59.5% 60.0%"),
+        ("외식", 40, "var(--c2) 60.0% 99.4%, var(--card) 99.4% 99.9%"),
+        ("교육", 0, "var(--c0) 99.9% 100.0%"),
+    ]
+    assert page.slices(rows[1:2]) == [("외식", 100, "var(--c2) 0.0% 100.0%")]
+    assert page.slices(rows[3:]) == []
+
+
+def test_shelf_has_one_book_each_and_marks_this_week(marts: duckdb.DuckDBPyConnection) -> None:
+    marts.execute(
+        "INSERT INTO marts.fct_reading_daily VALUES"
+        " ('2026-01-05', 2, 300, 0, now()), ('2026-02-10', 1, 100, 0, now())"
+    )
+    marts.close()
+    html = page.render(weekly.build(date(2026, 2, 9)))
+    shelf = html.split('<div class="shelf" aria-hidden="true">')[1].split("</div>")[0]
+    assert re.findall(r"<i[^>]*>", shelf) == ["<i>", "<i>", '<i class="now">']
 
 
 def test_names_are_escaped(marts: duckdb.DuckDBPyConnection) -> None:
