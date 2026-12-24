@@ -22,7 +22,7 @@
 | 웨어하우스 | DuckDB (로컬 파일 기반) |
 | 변환/모델링 | dbt-core + dbt-duckdb (staging → intermediate → marts 3계층) |
 | 오케스트레이션 | Dagster (Software-Defined Assets, 스케줄·센서) |
-| 리포트 | Evidence (SQL + 마크다운 기반 정적 리포트) — **5단계 설계 직전 재결정** (`docs/decisions/001-tooling.md` 4절) |
+| 리포트 | Python + Jinja2 정적 HTML (`docs/decisions/001-tooling.md` 4절) |
 | 데이터 검증 | Pandera(Polars) + dbt tests |
 | 테스트/린트 | pytest, ruff (lint + format), mypy (strict) |
 
@@ -41,10 +41,11 @@ transform/         dbt 프로젝트
   models/intermediate/
   models/marts/
   seeds/           카테고리 목록, 일반 업종 규칙 (가맹점명 금지)
-reports/           Evidence 프로젝트
+reports/           주간 리포트 코드와 템플릿
 data/inbox/health/ 건강 앱 내보내기 zip의 임시 보관함 (git 제외). 뽑은 뒤 사용자가 지움
 data/raw/          원본 파일 (git 제외)
 data/warehouse/    DuckDB 파일 (git 제외)
+data/reports/      만들어진 리포트 (git 제외)
 README.md          현재 상태, 시작하기, 문서 목록
 tests/             pytest
   fixtures/        가짜 샘플 데이터만
@@ -85,6 +86,7 @@ docs/
 
 - `data/`, `*.duckdb`, `.env` 는 반드시 `.gitignore` 에 둔다.
 - 에이전트는 `data/inbox/` 를 열지 않는다. 건강 기록 전체가 들어 있다.
+- 에이전트는 실제 데이터로 만든 `data/reports/` 를 열지 않는다. 화면 확인은 사본의 가짜 데이터로만 한다.
 - 실제 개인 데이터를 커밋·로그·테스트 픽스처·문서에 넣지 않는다.
 - 테스트는 가짜 샘플 데이터(`tests/fixtures/`)만 사용한다.
 - 카드번호·계좌번호 같은 식별 정보는 staging 단계에서 마스킹 또는 제거한다.
@@ -109,5 +111,5 @@ uv run dagster job execute -m orchestration.definitions -j card_refresh   # 수�
 uv run dbt build --project-dir transform --profiles-dir transform
 uv run python -m ingestion unclassified   # 미분류 가맹점 목록. 사용자가 직접 실행
 uv run dbt docs generate --project-dir transform --profiles-dir transform
-npm run dev --prefix reports   # 5단계 전 재결정
+uv run python -m reports               # 지난주 리포트 생성 (data/reports/latest.html). 사용자가 직접 실행
 ```
