@@ -31,14 +31,14 @@
   color-scheme: light dark;
   --bg: #eef1f8; --card: #fff; --ink: #14172a; --sub: #5b6178; --line: #e3e6f0; --track: #edf0f7;
   --spend: #e8590c; --spend-2: #ffa54c; --move: #00876c; --move-2: #2fd6b0; --read: #6a4ce2; --read-2: #b39dff;
-  --c0: #8b90a5; --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; --glow: 16%;
+  --c0: #8b90a5; --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; --c9: #8a5a2b; --c10: #0e7f9e; --c11: #34427f; --c12: #9aa824; --glow: 16%;
   --box: #fff6dd; --box-line: #f2a600; --shadow: 0 1px 2px #1a204014, 0 12px 32px #1a204012;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0b0d17; --card: #151827; --ink: #f1f3fb; --sub: #a0a6bd; --line: #272b3f; --track: #1f2336;
     --spend: #ff8a3d; --spend-2: #ffc07a; --move: #1cc79f; --move-2: #7df0d3; --read: #a08cff; --read-2: #d0c5ff;
-    --c0: #7d8299; --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263; --glow: 34%;
+    --c0: #7d8299; --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263; --c9: #b98252; --c10: #35b3d6; --c11: #6f80c9; --c12: #b9c63c; --glow: 34%;
     --box: #2c2412; --box-line: #d28e05; --shadow: 0 0 0 1px #ffffff0a;
   }
 }
@@ -121,7 +121,7 @@ a { color: inherit; }
 .shelf i:nth-child(3n) { background-color: color-mix(in srgb, var(--tone-2) 75%, var(--card)); }
 .shelf i:nth-child(4n) { height: 74px; }
 .shelf i:nth-child(5n + 2) { height: 92px; }
-.shelf .now { background-color: var(--tone); box-shadow: 0 0 20px color-mix(in srgb, var(--tone) 60%, transparent); }
+.shelf i.now:nth-child(n) { background-color: var(--tone); box-shadow: 0 0 20px color-mix(in srgb, var(--tone) 60%, transparent); }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 th, td { padding: 9px 0 9px 14px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
@@ -142,7 +142,7 @@ details .scroll { margin-top: 10px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .columns i { animation: rise .7s cubic-bezier(.2, .8, .2, 1) backwards; }
-    .lens::before { animation: turn 40s linear infinite; }
+  .lens::before { animation: turn 40s linear infinite; }
 }
 @keyframes rise { from { clip-path: inset(100% -60px 0); } to { clip-path: inset(-40px -60px 0); } }
 @keyframes turn { to { transform: rotate(1turn); } }
@@ -250,7 +250,9 @@ details .scroll { margin-top: 10px; }
 <p>이 주와 직전 {{ average_weeks }}주에 표시할 지출이 없습니다.</p>
 {% else %}
 {% if slices %}
-<div class="donut" aria-hidden="true" data-share="{{ slices[0][1] }}%" style="--slices:conic-gradient({{ slices | map(attribute=2) | join(', ') }})"><i data-name="{{ slices[0][0] }}"></i></div>
+{# 미분류는 가장 커도 표의 맨 아래에 있으므로 첫 줄이 아니라 가장 큰 조각을 고른다. #}
+{% set top = slices | max(attribute=1) %}
+<div class="donut" aria-hidden="true" data-share="{{ top[1] }}%" style="--slices:conic-gradient({{ slices | map(attribute=2) | join(', ') }})"><i data-name="{{ top[0] }}"></i></div>
 {% endif %}
 <div class="scroll"><table>
 <thead><tr><th scope="col">카테고리</th><th scope="col">이 주</th><th scope="col">직전 {{ average_weeks }}주 평균</th><th scope="col">추정(별도)</th></tr></thead>
@@ -259,8 +261,11 @@ details .scroll { margin-top: 10px; }
 <tr><th scope="row"><i class="dot" style="background:{{ tone(row.name) }}"></i>{{ row.name }}</th><td>{{ row.spending.krw | won if report.spending else "-" }}</td><td class="sub">{{ "-" if row.average is none else row.average | won }}</td><td class="sub">{{ estimate(row.spending) }}</td></tr>
 {% endfor %}
 </tbody></table></div>
+{% if slices %}
+<p class="note">이 주의 비율: {% for name, percent, _ in slices %}{{ name }} {% if percent %}{{ percent }}%{% else %}1% 미만{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
 {% if slices and report.categories | map(attribute="spending.krw") | min < 0 %}
-<p class="note">취소가 더 많은 카테고리는 원 그래프에 없습니다.</p>
+<p class="note">취소가 더 많은 카테고리는 비율과 원 그래프에 없습니다.</p>
 {% endif %}
 {% if report.categories[-1].name == unclassified %}
 <p class="note">{{ unclassified }}는 분류 규칙을 더하면 나뉩니다.</p>
@@ -356,6 +361,7 @@ details .scroll { margin-top: 10px; }
 <i{% if number >= report.books_year.count - report.books_week.count %} class="now"{% endif %}></i>
 {% endfor %}
 </div>
+<p class="note">책 한 권이 한 칸입니다. 높이에는 뜻이 없습니다.</p>
 {% endif %}
 {% endif %}
 

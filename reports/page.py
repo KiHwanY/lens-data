@@ -16,7 +16,8 @@ OUTPUT_DIR = warehouse.REPO_ROOT / "data" / "reports"
 LATEST = "latest.html"
 _TEMPLATES = Path(__file__).parent / "templates"
 _WEEKDAYS = "월화수목금토일"
-# 카테고리마다 색을 고정한다. 주마다 순위가 바뀌어도 같은 색이다. 여기 없는 이름은 회색이다.
+# 카테고리마다 색을 고정한다. 주마다 순위가 바뀌어도 같은 색이다.
+# 미분류처럼 여기 없는 이름은 회색이다.
 _TONES = {
     name: number
     for number, name in enumerate(
@@ -29,6 +30,10 @@ _TONES = {
             "마트·편의점",
             "쇼핑",
             "의료·건강",
+            "주거·통신",
+            "교육",
+            "금융·보험",
+            "기타",
         ),
         start=1,
     )
@@ -133,7 +138,9 @@ def slices(rows: list[CategoryRow]) -> list[tuple[str, int, str]]:
         area = f"{tone(name)} {start / 10}% {(end - gap) / 10}%"
         if gap:
             area += f", var(--card) {(end - gap) / 10}% {end / 10}%"
-        result.append((name, share(krw, total), area))
+        # 다른 조각이 보이는데 100%라고 적지 않는다.
+        percent = min(share(krw, total), 99) if len(shown) > 1 else 100
+        result.append((name, percent, area))
         before += krw
     return result
 

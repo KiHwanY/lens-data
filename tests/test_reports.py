@@ -1,5 +1,6 @@
 """주간 리포트의 값, 화면, 저장. 가짜 픽스처를 한 번 build한 DB를 함께 쓴다."""
 
+import csv
 import os
 import re
 import shutil
@@ -632,16 +633,46 @@ def test_columns_show_each_week_without_hiding_missing_or_negative(
 def test_donut_shares_fixed_colors_and_skips_refunds() -> None:
     rows = [
         CategoryRow(name, Spending(krw=krw), None)
-        for name, krw in (("쇼핑", 60_000), ("외식", 39_900), ("교육", 100), ("여행", -5_000))
+        for name, krw in (("쇼핑", 60_000), ("외식", 39_900), ("미분류", 100), ("여행", -5_000))
     ]
-    # 교육은 정한 색이 없어 회색이고, 아주 작아 빈틈을 두지 않는다. 취소가 많은 여행은 없다.
+    # 미분류는 회색이고, 아주 작아 빈틈을 두지 않는다. 취소가 많은 여행은 없다.
     assert page.slices(rows) == [
         ("쇼핑", 60, "var(--c7) 0.0% 59.5%, var(--card) 59.5% 60.0%"),
         ("외식", 40, "var(--c2) 60.0% 99.4%, var(--card) 99.4% 99.9%"),
-        ("교육", 0, "var(--c0) 99.9% 100.0%"),
+        ("미분류", 0, "var(--c0) 99.9% 100.0%"),
     ]
     assert page.slices(rows[1:2]) == [("외식", 100, "var(--c2) 0.0% 100.0%")]
     assert page.slices(rows[3:]) == []
+    # 다른 조각이 있으면 100%라고 적지 않는다.
+    assert [item[1] for item in page.slices([rows[0], rows[2]])] == [99, 0]
+
+
+def test_every_category_has_its_own_color() -> None:
+    with (REPO / "transform/seeds/card_categories.csv").open(encoding="utf-8") as file:
+        names = [row["category"] for row in csv.DictReader(file)]
+    tones = {page.tone(name) for name in names if name != weekly.UNCLASSIFIED}
+    assert len(tones) == len([name for name in names if name != weekly.UNCLASSIFIED])
+    assert page.tone(weekly.UNCLASSIFIED) not in tones
+    style = (REPO / "reports/templates/weekly.html").read_text(encoding="utf-8")
+    for tone in tones | {page.tone(weekly.UNCLASSIFIED)}:
+        # 밝은 모드와 어두운 모드에 하나씩 정한다.
+        assert len(re.findall(re.escape(tone[4:-1]) + r": #", style)) == 2
+
+
+def test_donut_names_the_largest_even_when_unclassified(
+    marts: duckdb.DuckDBPyConnection,
+) -> None:
+    add_card(marts, "2026-02-09", "fake_a", 10_000, 0, 0, 0)
+    add_card(marts, "2026-02-10", "fake_a", 90_000, 0, 0, 0)
+    marts.execute(
+        "UPDATE marts.fct_card_spending_daily SET category = ? WHERE spend_krw = 90000",
+        [weekly.UNCLASSIFIED],
+    )
+    marts.close()
+    html = page.render(weekly.build(date(2026, 2, 9)))
+    assert 'data-share="90%"' in html
+    assert f'data-name="{weekly.UNCLASSIFIED}"' in html
+    assert "이 주의 비율: 외식 10%, 미분류 90%" in plain(html)
 
 
 def test_shelf_has_one_book_each_and_marks_this_week(marts: duckdb.DuckDBPyConnection) -> None:
@@ -653,6 +684,8 @@ def test_shelf_has_one_book_each_and_marks_this_week(marts: duckdb.DuckDBPyConne
     html = page.render(weekly.build(date(2026, 2, 9)))
     shelf = html.split('<div class="shelf" aria-hidden="true">')[1].split("</div>")[0]
     assert re.findall(r"<i[^>]*>", shelf) == ["<i>", "<i>", '<i class="now">']
+    # 순서로 고르는 색보다 우선해야 이 주의 책이 진하게 보인다.
+    assert ".shelf i.now:nth-child(n) {" in html
 
 
 def test_names_are_escaped(marts: duckdb.DuckDBPyConnection) -> None:
